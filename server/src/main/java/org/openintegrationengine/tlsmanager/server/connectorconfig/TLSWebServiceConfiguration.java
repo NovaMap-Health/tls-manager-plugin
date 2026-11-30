@@ -84,7 +84,7 @@ public class TLSWebServiceConfiguration extends DefaultWebServiceConfiguration {
 
     @Override
     public void configureDispatcher(WebServiceDispatcher connector, WebServiceDispatcherProperties connectorProperties, Map<String, Object> requestContext) throws Exception {
-        if (listenerContainer == null) {
+         if (senderContainer == null) {
             super.configureDispatcher(connector, connectorProperties, requestContext);
             return;
         }
