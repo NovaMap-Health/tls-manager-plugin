@@ -169,17 +169,6 @@ public class TLSServlet extends MirthServlet implements TLSServletInterface {
     }
 
     @Override
-    public boolean isWsdlCached(
-        String channelId,
-        String channelName,
-        String wsdlUrl,
-        String username,
-        String password
-    ) {
-        return false;
-    }
-
-    @Override
     public DefinitionServiceMap getDefinition(
         String channelId,
         String channelName,

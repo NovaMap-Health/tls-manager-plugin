@@ -16,7 +16,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.openintegrationengine.tlsmanager.server.connectorconfig.TLSHttpConfiguration;
 import org.openintegrationengine.tlsmanager.server.connectorconfig.TLSTcpConfiguration;
 import org.openintegrationengine.tlsmanager.server.connectorconfig.TLSWebServiceConfiguration;
+import com.mirth.connect.client.core.api.util.OperationUtil;
+import org.openintegrationengine.tlsmanager.shared.TLSPermissions;
 import org.openintegrationengine.tlsmanager.shared.TLSPluginConstants;
+import org.openintegrationengine.tlsmanager.shared.servlet.TLSServletInterface;
 import com.mirth.connect.model.ExtensionPermission;
 import com.mirth.connect.plugins.ServicePlugin;
 import com.mirth.connect.server.controllers.ControllerFactory;
@@ -115,7 +118,29 @@ public class TLSServicePlugin implements ServicePlugin {
 
     @Override
     public ExtensionPermission[] getExtensionPermissions() {
-        return new ExtensionPermission[]{};
+        return new ExtensionPermission[]{
+            new ExtensionPermission(
+                TLSPluginConstants.PLUGIN_POINTNAME,
+                TLSPermissions.VIEW_CERTIFICATES,
+                "Allows listing of the certificates in the TLS Manager's stores: certificate aliases and trusted and system certificates.",
+                OperationUtil.getOperationNamesForPermission(TLSPermissions.VIEW_CERTIFICATES, TLSServletInterface.class),
+                new String[0]
+            ),
+            new ExtensionPermission(
+                TLSPluginConstants.PLUGIN_POINTNAME,
+                TLSPermissions.MANAGE_CERTIFICATES,
+                "Changes the TLS Manager's certificate stores, reveals local private keys, exports the keystore, and fetches certificates from remote servers.",
+                OperationUtil.getOperationNamesForPermission(TLSPermissions.MANAGE_CERTIFICATES, TLSServletInterface.class),
+                new String[0]
+            ),
+            new ExtensionPermission(
+                TLSPluginConstants.PLUGIN_POINTNAME,
+                TLSPermissions.TEST_TLS_CONNECTIONS,
+                "Opens test connections from the engine to any host and port, optionally presenting a local client certificate, and reads WSDLs from URLs. Intended for developing connectors.",
+                OperationUtil.getOperationNamesForPermission(TLSPermissions.TEST_TLS_CONNECTIONS, TLSServletInterface.class),
+                new String[0]
+            )
+        };
     }
 
     @Override
