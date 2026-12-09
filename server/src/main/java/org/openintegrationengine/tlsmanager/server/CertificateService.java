@@ -69,6 +69,7 @@ import java.security.cert.X509Certificate;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -228,18 +229,27 @@ public final class CertificateService {
     }
 
     public List<TrustedCertificate> getEncodedSystemCertificates() {
-        return getEncodedCertificates(systemTrustStore, systemTrustStoreBackend.loadPassword());
+        return getEncodedCertificates(systemTrustStore, systemTrustStoreBackend.loadPassword(), false);
     }
 
+    /**
+     * Local certificates without their private keys. Use {@link #getEncodedLocalCertificatesWithKeys()}
+     * only where the caller has been granted to reveal keys.
+     */
     public List<TrustedCertificate> getEncodedLocalCertificates() {
-        return getEncodedCertificates(externalKeyStore, extraKeyStoreBackend.loadPassword());
+        return getEncodedCertificates(externalKeyStore, extraKeyStoreBackend.loadPassword(), false);
+    }
+
+    /** Local certificates including their PKCS#8 private keys. */
+    public List<TrustedCertificate> getEncodedLocalCertificatesWithKeys() {
+        return getEncodedCertificates(externalKeyStore, extraKeyStoreBackend.loadPassword(), true);
     }
 
     public List<TrustedCertificate> getEncodedTrustedCertificates() {
-        return getEncodedCertificates(externalTrustStore, extraTrustStoreBackend.loadPassword());
+        return getEncodedCertificates(externalTrustStore, extraTrustStoreBackend.loadPassword(), false);
     }
 
-    private List<TrustedCertificate> getEncodedCertificates(KeyStore keyStore, char[] password) {
+    private List<TrustedCertificate> getEncodedCertificates(KeyStore keyStore, char[] password, boolean includeKeys) {
         List<TrustedCertificate> certificates = new ArrayList<>();
 
         try {
@@ -251,9 +261,10 @@ public final class CertificateService {
                 if (keyStore.isKeyEntry(alias)) {
                     LocalCertificate certificate = new LocalCertificate(alias);
                     String encodedCertificate = encodeCertificateChain(keyStore.getCertificateChain(alias));
-                    String encodedKey = encodeKey(keyStore.getKey(alias, password));
                     certificate.setCertificate(encodedCertificate);
-                    certificate.setKey(encodedKey);
+                    if (includeKeys) {
+                        certificate.setKey(encodeKey(keyStore.getKey(alias, password)));
+                    }
                     certificate.setChannelsInUse(getChannelsInUse(alias));
                     certificates.add(certificate);
                 } else if (keyStore.isCertificateEntry(alias)) {
@@ -422,7 +433,7 @@ public final class CertificateService {
 
             for (LocalCertificate certificate : localCertificates) {
                 X509Certificate cert = decodeCertificate(certificate.getCertificate());
-                PrivateKey privateKey = decodeKey(certificate.getKey());
+                PrivateKey privateKey = resolvePrivateKey(certificate, cert, password);
                 ks.setKeyEntry(certificate.getAlias(), privateKey, password, new Certificate[]{cert});
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -430,9 +441,35 @@ public final class CertificateService {
             byte[] keystoreBytes = out.toByteArray();
             storeExtraKeyStore(keystoreBytes, password);
         } catch (CertificateException | InvalidKeySpecException | IOException | KeyStoreException |
-                 NoSuchAlgorithmException e) {
+                 NoSuchAlgorithmException | UnrecoverableKeyException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    /**
+     * The private key for one entry of a local-certificate write. An entry with a key uses that key.
+     * An entry without one keeps the key already stored under its alias, but only when its certificate
+     * has the same public key as the stored certificate; otherwise the key would not match the certificate.
+     */
+    private PrivateKey resolvePrivateKey(LocalCertificate certificate, X509Certificate cert, char[] password)
+        throws CertificateException, NoSuchAlgorithmException, InvalidKeySpecException, IOException,
+        KeyStoreException, UnrecoverableKeyException {
+        if (certificate.getKey() != null && !certificate.getKey().isBlank()) {
+            return decodeKey(certificate.getKey());
+        }
+
+        String alias = certificate.getAlias();
+        if (alias == null || !externalKeyStore.isKeyEntry(alias)) {
+            throw badRequest("Certificate \"" + alias + "\" has no private key. Supply the key, or use an alias "
+                + "that already has a key pair in the keystore.");
+        }
+
+        Certificate stored = externalKeyStore.getCertificate(alias);
+        if (!Arrays.equals(stored.getPublicKey().getEncoded(), cert.getPublicKey().getEncoded())) {
+            throw badRequest("The certificate for \"" + alias + "\" does not match its stored private key. "
+                + "Supply the private key with it.");
+        }
+        return (PrivateKey) externalKeyStore.getKey(alias, password);
     }
 
     public List<TrustedCertificate> retrieveRemoteCertificates(String urlString) {
@@ -499,6 +536,15 @@ public final class CertificateService {
             }
         }
         return result;
+    }
+
+    private static WebApplicationException badRequest(String message) {
+        return new WebApplicationException(
+            Response.status(Response.Status.BAD_REQUEST)
+                .entity(message)
+                .type(MediaType.TEXT_PLAIN)
+                .build()
+        );
     }
 
     private static WebApplicationException remoteCertificateError(Response.Status status, String message) {

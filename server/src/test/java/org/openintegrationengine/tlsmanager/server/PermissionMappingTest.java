@@ -34,12 +34,13 @@ class PermissionMappingTest {
 
     static {
         for (String op : new String[] {
-            "getImportedCertificates", "getClientCertificates", "getSystemCertificates", "getTrustedCertificates"
+            "getImportedCertificates", "getClientCertificates", "getSystemCertificates", "getTrustedCertificates",
+            "getLocalCertificates"
         }) {
             EXPECTED.put(op, TLSPermissions.VIEW_CERTIFICATES);
         }
         for (String op : new String[] {
-            "getTlsKeystore", "setTlsKeystore", "getLocalCertificates", "setLocalCertificates",
+            "getTlsKeystore", "setTlsKeystore", "getLocalCertificatesWithKeys", "setLocalCertificates",
             "setTrustedCertificates", "getRemoteCertificates"
         }) {
             EXPECTED.put(op, TLSPermissions.MANAGE_CERTIFICATES);

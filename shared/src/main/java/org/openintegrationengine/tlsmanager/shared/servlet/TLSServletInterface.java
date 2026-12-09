@@ -161,10 +161,28 @@ public interface TLSServletInterface extends BaseServletInterface {
     @MirthOperation(
         name = "getLocalCertificates",
         permission = TLSPermissions.VIEW_CERTIFICATES,
-        display = "Get the certificate/key pairs from the keystore",
+        display = "Get the certificates in the keystore, without private keys",
         type = Operation.ExecuteType.ASYNC
     )
     List<TrustedCertificate> getLocalCertificates();
+
+    @GET
+    @Path("/localCertificates/withKeys")
+    @Produces({APPLICATION_XML, APPLICATION_JSON})
+    @ApiResponse(
+        responseCode = "200",
+        description = "Retrieve certificate/key pairs from current additional keystore",
+        content = {
+            @Content(mediaType = APPLICATION_JSON, schema = @Schema(implementation = List.class)),
+            @Content(mediaType = APPLICATION_XML, schema = @Schema(implementation = List.class))
+        })
+    @MirthOperation(
+        name = "getLocalCertificatesWithKeys",
+        permission = TLSPermissions.MANAGE_CERTIFICATES,
+        display = "Get the certificate/key pairs from the keystore, including private keys",
+        type = Operation.ExecuteType.ASYNC
+    )
+    List<TrustedCertificate> getLocalCertificatesWithKeys();
 
     @PUT
     @Path("/localCertificates")

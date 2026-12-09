@@ -28,7 +28,7 @@ export default function TlsManagement() {
     return urlTab && tabKeys.includes(urlTab) ? urlTab : 'native'
   }, [urlTab, tabKeys])
   
-  const { all, counts, filterBy, loading, error, refetch, getCertificatesByStore } = useCertificates(tabKey)
+  const { all, counts, filterBy, loading, error, refetch, getCertificatesByStore, privateKeysRevealed, setPrivateKeysRevealed } = useCertificates(tabKey)
   const { showSuccess, showError } = useNotification()
   const [search, setSearch] = useState('')
 
@@ -39,7 +39,6 @@ export default function TlsManagement() {
   
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false)
   const [selectedCertificate, setSelectedCertificate] = useState(null)
-  const [showPrivateKeys, setShowPrivateKeys] = useState(false)
   
   const [editAliasDialogOpen, setEditAliasDialogOpen] = useState(false)
   const [certificateToEdit, setCertificateToEdit] = useState(null)
@@ -77,7 +76,8 @@ export default function TlsManagement() {
   }
 
   const handleTogglePrivateKeys = () => {
-    setShowPrivateKeys(!showPrivateKeys)
+    // Loads the private store with keys when shown, and without them when hidden.
+    setPrivateKeysRevealed(!privateKeysRevealed)
   }
 
   const handleExport = (certificate) => {
@@ -166,7 +166,7 @@ export default function TlsManagement() {
     private: {
       title: 'Local Key Pairs',
       actions: [
-        { key: 'show-private-keys', label: showPrivateKeys ? 'Hide Private Keys' : 'Show Private Keys', color: 'warning', onClick: handleTogglePrivateKeys },
+        { key: 'show-private-keys', label: privateKeysRevealed ? 'Hide Private Keys' : 'Show Private Keys', color: 'warning', onClick: handleTogglePrivateKeys },
         { key: 'import-cert', label: 'Import Key Pair', color: 'info', onClick: () => openImportDialog() },
 
       ],
@@ -191,7 +191,7 @@ export default function TlsManagement() {
             onExport={handleExport}
             onEditAlias={handleEditAlias}
             onRemove={handleRemove}
-            showPrivateKeys={showPrivateKeys}
+            showPrivateKeys={privateKeysRevealed}
           />
         </Box>
       </TabPanel>
@@ -208,7 +208,7 @@ export default function TlsManagement() {
             onExport={handleExport}
             onEditAlias={handleEditAlias}
             onRemove={handleRemove}
-            showPrivateKeys={showPrivateKeys}
+            showPrivateKeys={privateKeysRevealed}
           />
         </Box>
       </TabPanel>
@@ -225,7 +225,7 @@ export default function TlsManagement() {
             onExport={handleExport}
             onEditAlias={handleEditAlias}
             onRemove={handleRemove}
-            showPrivateKeys={showPrivateKeys}
+            showPrivateKeys={privateKeysRevealed}
           />
         </Box>
       </TabPanel>

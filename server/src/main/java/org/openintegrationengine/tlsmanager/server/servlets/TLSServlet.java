@@ -120,6 +120,11 @@ public class TLSServlet extends MirthServlet implements TLSServletInterface {
     }
 
     @Override
+    public List<TrustedCertificate> getLocalCertificatesWithKeys() {
+        return certificateService.getEncodedLocalCertificatesWithKeys();
+    }
+
+    @Override
     public void setLocalCertificates(List<LocalCertificate> localCertificates) {
         certificateService.setLocalCertificates(localCertificates);
     }

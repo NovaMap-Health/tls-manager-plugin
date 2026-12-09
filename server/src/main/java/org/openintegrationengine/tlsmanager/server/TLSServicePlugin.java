@@ -122,7 +122,7 @@ public class TLSServicePlugin implements ServicePlugin {
             new ExtensionPermission(
                 TLSPluginConstants.PLUGIN_POINTNAME,
                 TLSPermissions.VIEW_CERTIFICATES,
-                "Allows listing of the certificates in the TLS Manager's stores: certificate aliases and trusted and system certificates.",
+                "Allows listing of the certificates in the TLS Manager's stores: certificate aliases, trusted and system certificates, and local certificates without their private keys.",
                 OperationUtil.getOperationNamesForPermission(TLSPermissions.VIEW_CERTIFICATES, TLSServletInterface.class),
                 new String[0]
             ),
