@@ -44,6 +44,12 @@ As already mentioned, there are some environment variables that can be tweaked, 
 
 The user guide can be downloaded from the [NovaMap Health website](https://www.novamap.health/tls-plugin).
 
+## Testing a connector connection in Web Admin
+
+Set **Use TLS Manager** to **Yes** in the connector's **TLS Settings**, then select **Test Connection**. On a Web Admin version that supports connector test overrides, HTTP Sender, TCP Sender in client mode, and Web Service Sender use the TLS settings currently in the editor. The two Web Service Sender buttons test the **WSDL URL** and **Location URI** independently.
+
+Set **Use TLS Manager** to **No** to run the built-in connection test. Web Admin versions without the override API also use the built-in test. The TLS Manager endpoints enforce **Test TLS Connections** when the installed TLS Manager version defines that permission and the engine has role-based access control configured.
+
 # Known issues and limitations
 
 Over the course of the project identified a few features that we have taken note of but decided are not necessary for an MVP and so can be picked up at a later date. The list includes:

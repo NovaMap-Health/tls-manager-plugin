@@ -9,6 +9,9 @@ connectors use.
 
 - **TLS settings for connectors** — configure TLS/mTLS directly on supported
   connector types from the channel editor.
+- **TLS connection testing** — run **Test Connection** with TLS Manager settings
+  for HTTP, TCP, and Web Service Senders in Web Admin versions that support
+  connector test overrides.
 - **Certificate management view** — manage the engine's keystore: import, generate,
   and inspect certificates and keys.
 - **Mutual TLS (mTLS)** — present and verify client/server certificates.

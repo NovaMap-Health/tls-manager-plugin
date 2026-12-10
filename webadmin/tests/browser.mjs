@@ -6,6 +6,7 @@ import { register as registerTcp } from 'test:tcp';
 
 registerTls(platform);
 registerTcp(platform);
+window.tlsConnectionTest = platform.connectionTestDef;
 const params = new URLSearchParams(location.search);
 if (params.get('view') === 'manager') {
     const root = createRoot(document.querySelector('#manager'));
