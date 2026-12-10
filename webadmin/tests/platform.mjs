@@ -46,6 +46,7 @@ export const platform = {
     store: { getState: key => key === 'serverVersion' ? '4.5.2' : {} },
     connectorDefs: new Map(),
     registerConnectorPropertiesPanel(def) { this.tlsDef = def; },
+    registerConnectionTest(def) { this.connectionTestDef = def; },
     registerSettingsPanel(def) { this.settingsDef = def; },
     registerConnectorPanel(name, mode, def) { this.connectorDefs.set(name, def); },
     transmissionModes: () => []
