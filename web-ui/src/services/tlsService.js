@@ -296,9 +296,27 @@ export async function fetchTrustedCertificates() {
  * Fetch local certificates (private store)
  * @returns {Promise<Array>} Array of parsed certificate objects with private keys
  */
+/**
+ * Fetch local certificates (private store) without their private keys.
+ * @returns {Promise<Array>} Parsed certificate objects. `rawPrivateKey` is undefined.
+ */
 export async function fetchLocalCertificates() {
+  return loadLocalCertificates('/api/tlsmanager/localCertificates', false)
+}
+
+/**
+ * Fetch local certificates including their private keys. The server requires Manage TLS
+ * Certificates and audits each call. Call it only when an administrator asks to see keys,
+ * or before a write that rebuilds the local list.
+ * @returns {Promise<Array>} Parsed certificate objects with `rawPrivateKey` set.
+ */
+export async function fetchLocalCertificatesWithKeys() {
+  return loadLocalCertificates('/api/tlsmanager/localCertificates/withKeys', true)
+}
+
+async function loadLocalCertificates(path, withKeys) {
   try {
-    const response = await api.get('/api/tlsmanager/localCertificates')
+    const response = await api.get(path)
     const data = response.data
     
     // Handle response structure: { list: { localCertificate: [{ alias, certificate, key }] } }
@@ -341,7 +359,7 @@ export async function fetchLocalCertificates() {
           store: 'private',
           channelsInUse: channelsInUse,
           rawCertificate: cert.certificate,
-          rawPrivateKey: cert.key, // Include private key in response
+          rawPrivateKey: withKeys ? cert.key : undefined, // Present only in the keyed response
           parsedCertificate: parsed,
         })
         continue
@@ -360,13 +378,18 @@ export async function fetchLocalCertificates() {
         store: 'private',
         channelsInUse: channelsInUse,
         rawCertificate: cert.certificate,
-        rawPrivateKey: cert.key, // Include private key in response
+        rawPrivateKey: withKeys ? cert.key : undefined, // Present only in the keyed response
         parsedCertificate: parsed,
       })
     }
     
     return certificates
   } catch (error) {
+    if (withKeys && error.response?.status === 403) {
+      const forbidden = 'You do not have permission to show private keys.'
+      notificationService.showError(forbidden)
+      throw new Error(forbidden)
+    }
     const errorMessage = 'Failed to fetch local certificates from server'
     notificationService.showError(errorMessage)
     throw new Error(errorMessage)
@@ -473,22 +496,21 @@ export async function fetchCertificates() {
   }
 }
 
+// Private-store writes load the keyless list. The server keeps each stored key whose
+// certificate matches the entry, so the keys never need to leave the engine here.
+// Other stores use the list the caller already has.
+async function listForWrite(store, currentCertificates) {
+  if (store === 'private') return fetchLocalCertificates()
+  if (currentCertificates) return currentCertificates
+  if (store === 'trusted') return fetchTrustedCertificates()
+  throw new Error('Invalid store type')
+}
+
 export async function updateCertificates(targetStore, certificateData, currentCertificates = null) {
   try {
     const { alias, pemText, privateKeyText } = certificateData
     
-    let certificates = currentCertificates
-    
-    // If currentCertificates not provided, fetch from API
-    if (!certificates) {
-      if (targetStore === 'trusted') {
-        certificates = await fetchTrustedCertificates()
-      } else if (targetStore === 'private') {
-        certificates = await fetchLocalCertificates()
-      } else {
-        throw new Error('Invalid store type')
-      }
-    }
+    let certificates = await listForWrite(targetStore, currentCertificates)
     
     // Check if certificate with same alias exists
     const existingIndex = certificates.findIndex(c => c.alias === alias)
@@ -549,18 +571,7 @@ export async function updateCertificates(targetStore, certificateData, currentCe
 
 export async function updateCertificateAlias(store, oldAlias, newAlias, currentCertificates = null) {
   try {
-    let certificates = currentCertificates
-    
-    // If currentCertificates not provided, fetch from API
-    if (!certificates) {
-      if (store === 'trusted') {
-        certificates = await fetchTrustedCertificates()
-      } else if (store === 'private') {
-        certificates = await fetchLocalCertificates()
-      } else {
-        throw new Error('Invalid store type')
-      }
-    }
+    let certificates = await listForWrite(store, currentCertificates)
     
     // Find certificate by old alias
     const certIndex = certificates.findIndex(c => c.alias === oldAlias)
@@ -611,18 +622,7 @@ export async function updateCertificateAlias(store, oldAlias, newAlias, currentC
 
 export async function removeCertificate(store, alias, currentCertificates = null) {
   try {
-    let certificates = currentCertificates
-    
-    // If currentCertificates not provided, fetch from API
-    if (!certificates) {
-      if (store === 'trusted') {
-        certificates = await fetchTrustedCertificates()
-      } else if (store === 'private') {
-        certificates = await fetchLocalCertificates()
-      } else {
-        throw new Error('Invalid store type')
-      }
-    }
+    let certificates = await listForWrite(store, currentCertificates)
     
     // Remove certificate from array by alias
     const certIndex = certificates.findIndex(c => c.alias === alias)

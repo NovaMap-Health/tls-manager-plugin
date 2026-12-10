@@ -70,7 +70,24 @@ async function fetchStore(path, key, store) {
 
 export const fetchSystemCertificates = () => fetchStore('systemCertificates', 'trustedCertificate', 'native');
 export const fetchTrustedCertificates = () => fetchStore('trustedCertificates', 'trustedCertificate', 'trusted');
+// Without private keys. The list is what the Local Key Pairs tab shows by default.
 export const fetchLocalCertificates = () => fetchStore('localCertificates', 'localCertificate', 'private');
+
+// Including private keys. The server requires Manage TLS Certificates and audits each call.
+export const fetchLocalCertificatesWithKeys = () => fetchStore('localCertificates/withKeys', 'localCertificate', 'private');
+
+// The private key for one local alias, or null if there is none. Loaded on demand, never kept in the list.
+export async function fetchPrivateKeyFor(alias) {
+    let certs;
+    try {
+        certs = await fetchLocalCertificatesWithKeys();
+    } catch (err) {
+        const denied = err && err.response && err.response.status === 403;
+        throw new Error(denied ? 'you do not have permission to read private keys' : (err && err.message) || 'the request failed');
+    }
+    const match = certs.find((c) => c.alias === alias);
+    return match && match.rawPrivateKey ? match.rawPrivateKey : null;
+}
 
 export async function fetchRemoteCertificates(url) {
     if (!url || !String(url).startsWith('https://')) throw new Error('URL must be a valid HTTPS URL');
@@ -100,8 +117,14 @@ function putList(store, certs) {
     return api.put(`${EXT}/localCertificates`, { list: { localCertificate: certs.map((c) => ({ alias: c.alias, certificate: c.rawCertificate, key: c.rawPrivateKey })) } });
 }
 
-const currentFor = async (store, current) =>
-    current ? current.slice() : (store === 'trusted' ? await fetchTrustedCertificates() : await fetchLocalCertificates());
+// Private-store writes load the keyless list. The server keeps each stored key whose
+// certificate matches the entry, so the keys never need to leave the engine here.
+// Other stores use the list the caller already has.
+const currentFor = async (store, current) => {
+    if (store === 'private') return fetchLocalCertificates();
+    if (current) return current.slice();
+    return store === 'trusted' ? await fetchTrustedCertificates() : await fetchLocalCertificates();
+};
 
 export async function updateCertificates(store, { alias, pemText, privateKeyText }, current) {
     const certs = await currentFor(store, current);
