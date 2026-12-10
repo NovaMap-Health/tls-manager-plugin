@@ -124,14 +124,14 @@ public class TLSServicePlugin implements ServicePlugin {
                 TLSPermissions.VIEW_CERTIFICATES,
                 "Allows listing of the certificates in the TLS Manager's stores: certificate aliases, trusted and system certificates, and local certificates without their private keys.",
                 OperationUtil.getOperationNamesForPermission(TLSPermissions.VIEW_CERTIFICATES, TLSServletInterface.class),
-                new String[0]
+                new String[]{ "settings_TLS Manager/doRefresh" }
             ),
             new ExtensionPermission(
                 TLSPluginConstants.PLUGIN_POINTNAME,
                 TLSPermissions.MANAGE_CERTIFICATES,
                 "Changes the TLS Manager's certificate stores, reveals local private keys, exports the keystore, and fetches certificates from remote servers.",
                 OperationUtil.getOperationNamesForPermission(TLSPermissions.MANAGE_CERTIFICATES, TLSServletInterface.class),
-                new String[0]
+                new String[]{ "settings_TLS Manager/doSave" }
             ),
             new ExtensionPermission(
                 TLSPluginConstants.PLUGIN_POINTNAME,

@@ -117,10 +117,11 @@ function putList(store, certs) {
     return api.put(`${EXT}/localCertificates`, { list: { localCertificate: certs.map((c) => ({ alias: c.alias, certificate: c.rawCertificate, key: c.rawPrivateKey })) } });
 }
 
-// Private-store writes rebuild the whole local list, so they load it with keys first
-// (see PHASE2_PLAN.md, blocker a). Other stores use the list the caller already has.
+// Private-store writes load the keyless list. The server keeps each stored key whose
+// certificate matches the entry, so the keys never need to leave the engine here.
+// Other stores use the list the caller already has.
 const currentFor = async (store, current) => {
-    if (store === 'private') return fetchLocalCertificatesWithKeys();
+    if (store === 'private') return fetchLocalCertificates();
     if (current) return current.slice();
     return store === 'trusted' ? await fetchTrustedCertificates() : await fetchLocalCertificates();
 };

@@ -124,6 +124,27 @@ class LocalCertificateKeysTest {
         assertArrayEquals(pair.getPrivate().getEncoded(), resolved.getEncoded());
     }
 
+    @Test
+    void trustedListOmitsPrivateKeysOfKeyEntries() throws Exception {
+        // A .p12 imported as a trust store can hold a key entry. The trusted list must not return its key.
+        KeyStore truststore = KeyStore.getInstance("PKCS12");
+        truststore.load(null, PASSWORD);
+        truststore.setKeyEntry("partner", pair.getPrivate(), PASSWORD, new Certificate[]{cert});
+        setField("externalTrustStore", truststore);
+        TrustStoreBackend trustBackend = Mockito.mock(TrustStoreBackend.class);
+        Mockito.when(trustBackend.loadPassword()).thenReturn(PASSWORD);
+        setField("extraTrustStoreBackend", trustBackend);
+
+        List<TrustedCertificate> list = service.getEncodedTrustedCertificates();
+
+        assertEquals(1, list.size());
+        assertEquals("partner", list.get(0).getAlias());
+        assertNotNull(list.get(0).getCertificate());
+        if (list.get(0) instanceof LocalCertificate entry) {
+            assertNull(entry.getKey());
+        }
+    }
+
     private static LocalCertificate keyless(String alias, X509Certificate certificate) throws Exception {
         LocalCertificate entry = new LocalCertificate(alias);
         entry.setCertificate(encodeCertificate(certificate));

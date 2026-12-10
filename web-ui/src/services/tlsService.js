@@ -496,10 +496,11 @@ export async function fetchCertificates() {
   }
 }
 
-// Private-store writes rebuild the whole local list, so they load it with keys first.
-// Other stores use the list the caller already has. See PHASE2_PLAN.md, blocker (a).
+// Private-store writes load the keyless list. The server keeps each stored key whose
+// certificate matches the entry, so the keys never need to leave the engine here.
+// Other stores use the list the caller already has.
 async function listForWrite(store, currentCertificates) {
-  if (store === 'private') return fetchLocalCertificatesWithKeys()
+  if (store === 'private') return fetchLocalCertificates()
   if (currentCertificates) return currentCertificates
   if (store === 'trusted') return fetchTrustedCertificates()
   throw new Error('Invalid store type')

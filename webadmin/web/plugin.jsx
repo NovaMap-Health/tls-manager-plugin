@@ -700,8 +700,8 @@ function certTableEl(certs, store, act) {
                         <td className="num">{(c.channelsInUse || []).length || ''}</td>
                         <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                             <button type="button" className="btn btn-sm" onClick={() => act.openDetails(c)}>Details</button>
-                            {store !== 'native' && <button type="button" className="btn btn-sm" disabled={!act.canWrite} onClick={() => act.editAlias(c)}>Edit</button>}
-                            {store !== 'native' && <button type="button" className="btn btn-sm btn-danger" disabled={!act.canWrite} onClick={() => act.removeCert(c)}>Delete</button>}
+                            {store !== 'native' && act.canManage && <button type="button" className="btn btn-sm" disabled={!act.canWrite} onClick={() => act.editAlias(c)}>Edit</button>}
+                            {store !== 'native' && act.canManage && <button type="button" className="btn btn-sm btn-danger" disabled={!act.canWrite} onClick={() => act.removeCert(c)}>Delete</button>}
                         </td>
                     </tr>
                 );
@@ -1037,7 +1037,9 @@ function TlsManagerPanel() {
             clear(verifyOut);
             verifyOut.appendChild(h('div.text-text-faint', { style: { fontSize: '12px' } }, 'Verifying…'));
             try {
-                const keyText = cert.hasPrivateKey ? await privateKeyOf() : null;
+                // Use the key only if it is already loaded (Show private key loads it). Otherwise check
+                // the certificate alone, as the Certificate Manager page does; reading keys needs Manage.
+                const keyText = cert.hasPrivateKey ? cert.rawPrivateKey || null : null;
                 const res = await verifyCertificate(toCertPem(cert.rawCertificate), keyText ? toKeyPem(keyText) : null);
                 if (mountedRef.current && verifyOut.isConnected) renderVerification(verifyOut, res);
             } catch (err) {
@@ -1363,8 +1365,10 @@ function TlsManagerPanel() {
 
     const tabDef = STORE_TABS.find((t) => t.key === tab) || STORE_TABS[0];
     const storeState = storeStateRef.current[tab];
-    const canWrite = storeState.status === 'ready' && !writePendingRef.current;
-    const act = { openDetails, editAlias, removeCert, canWrite };
+    // Hidden unless the signed-in role holds the Manage TLS Certificates task. The server still enforces it.
+    const canManage = typeof platform.checkTask === 'function' ? platform.checkTask('settings_TLS Manager', 'doSave') : true;
+    const canWrite = canManage && storeState.status === 'ready' && !writePendingRef.current;
+    const act = { openDetails, editAlias, removeCert, canWrite, canManage };
 
     return (
         <div>
@@ -1380,10 +1384,10 @@ function TlsManagerPanel() {
                     {tabDef.label}
                     <div className="panel-tools">
                         <button type="button" className="btn btn-sm" disabled={writePendingRef.current} onClick={refresh}>Refresh</button>
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={() => openImportFile('trusted')}>Import Certificate</button>}
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportChain}>Import Chain</button>}
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportUrl}>Import from URL</button>}
-                        {tab === 'private' && <button type="button" className="btn btn-sm btn-primary" disabled={!canWrite} onClick={() => openImportFile('private')}>Import Key Pair</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={() => openImportFile('trusted')}>Import Certificate</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportChain}>Import Chain</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportUrl}>Import from URL</button>}
+                        {canManage && tab === 'private' && <button type="button" className="btn btn-sm btn-primary" disabled={!canWrite} onClick={() => openImportFile('private')}>Import Key Pair</button>}
                     </div>
                 </div>
                 <div className="panel-body flush">
