@@ -131,6 +131,60 @@ try {
 
     const verificationMessage = 'Certificate verification completed successfully';
 
+    await check('TLS connection tests send connector properties and preserve engine errors', 'view=manager', {}, async page => {
+        const fqcn = 'org.openintegrationengine.tlsmanager.shared.properties.TLSConnectorProperties';
+        const tests = [
+            ['HTTP Sender', 'http.HttpDispatcherProperties', 'testHttpsConnection',
+                { host: 'https://http.example' }, { success: true, protocol: 'TLSv1.3' },
+                { type: 'SUCCESS', message: 'TLS connection test successful.' }],
+            ['TCP Sender', 'tcp.TcpDispatcherProperties', 'testTcpConnection',
+                { remoteAddress: 'tcp.example', remotePort: '443' }, { success: false, exceptionMessage: 'Connection refused' },
+                { type: 'FAILURE', message: 'Connection refused' }],
+            ['Web Service Sender', 'ws.WebServiceDispatcherProperties', 'testWsConnection',
+                { wsdlUrl: 'https://ws.example/test?wsdl', locationURI: '' }, { message: 'Invalid host or port' },
+                { type: 'FAILURE', message: 'Invalid host or port' }],
+            ['Web Service Sender', 'ws.WebServiceDispatcherProperties', 'testWsConnection',
+                { wsdlUrl: '', locationURI: 'https://ws.example/test' }, { message: 'Permission denied' }, null]
+        ];
+        const channel = { id: 'c5741ab3-e603-4052-a384-53b53504b164', name: 'TLS & test' };
+        const received = [];
+        await page.route('**/api/tlsmanager/test*Connection?*', async route => {
+            const request = route.request();
+            received.push({ url: new URL(request.url()), method: request.method(), body: request.postDataJSON() });
+            const [, , , , body, normalized] = tests[received.length - 1];
+            await route.fulfill({ status: normalized ? 200 : 403, json: { connectionTestResult: body } });
+        });
+        assert.deepEqual(await page.evaluate(fqcn => {
+            const def = window.tlsConnectionTest;
+            return {
+                transports: def.transports,
+                flags: [{}, { [fqcn]: { isTlsManagerEnabled: false } }, { [fqcn]: { isTlsManagerEnabled: 'true' } }]
+                    .map(pluginProperties => def.isEnabled({ pluginProperties }))
+            };
+        }, fqcn), {
+            transports: ['HTTP Sender', 'TCP Sender', 'Web Service Sender'],
+            flags: [false, false, true]
+        });
+        for (const [transportName, classSuffix, operation, fields, , normalized] of tests) {
+            const root = `com.mirth.connect.connectors.${classSuffix}`;
+            const payload = { ...fields, pluginProperties: { [fqcn]: { isTlsManagerEnabled: true } } };
+            const result = await page.evaluate(async ({ properties, channel, connector }) => {
+                try {
+                    return await window.tlsConnectionTest.run({ properties, channel, connector });
+                } catch (error) {
+                    return { status: error.status, message: error.message };
+                }
+            }, { properties: { '@class': root, ...payload }, channel, connector: { transportName } });
+            assert.deepEqual(result, normalized || { status: 403, message: 'Permission denied' });
+            const request = received.at(-1);
+            assert.equal(request.url.pathname, `/api/tlsmanager/${operation}`);
+            assert.equal(request.method, 'POST');
+            assert.deepEqual(Object.fromEntries(request.url.searchParams), { channelId: channel.id, channelName: channel.name });
+            assert.deepEqual(request.body, { [root]: payload });
+        }
+        assert.equal(received.length, tests.length);
+    });
+
     await check('Invalid stored certificate still shows an error when explicitly verified', 'view=manager', {
         stores: { native: [], trusted: [{ alias: 'broken', certificate: 'not a certificate' }], private: [] }
     }, async page => {

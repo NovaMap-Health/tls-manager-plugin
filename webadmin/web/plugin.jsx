@@ -40,7 +40,7 @@
 import { platform } from '@oie/web-shell';
 const React = platform.React;
 
-import { ConnectorForm, h, clear, textInput, asBool, YES_NO, modal, icon, toast, confirmDialog, promptDialog, checkbox, pickFile } from '@oie/web-ui';
+import { ConnectorForm, h, clear, textInput, asBool, YES_NO, modal, icon, toast, confirmDialog, promptDialog, checkbox, pickFile, postConnectorProperties } from '@oie/web-ui';
 import {
     fetchSystemCertificates, fetchTrustedCertificates, fetchLocalCertificates,
     fetchRemoteCertificates, updateCertificates, updateCertificateAlias, removeCertificate
@@ -642,6 +642,27 @@ const tlsPanel = {
     isSupported: (transportName) => SUPPORTED_TRANSPORTS.includes(transportName),
     defaults: (version) => tlsDefaults(version),
     component: TlsConnectorPanel
+};
+
+const connectionTestEndpoints = {
+    'HTTP Sender': `${EXT}/testHttpsConnection`,
+    'TCP Sender': `${EXT}/testTcpConnection`,
+    'Web Service Sender': `${EXT}/testWsConnection`
+};
+
+const tlsConnectionTest = {
+    id: 'tls-manager',
+    transports: Object.keys(connectionTestEndpoints),
+    isEnabled: properties => asBool(properties.pluginProperties?.[FQCN]?.isTlsManagerEnabled),
+    async run({ properties, channel, connector }) {
+        const result = await postConnectorProperties(connectionTestEndpoints[connector.transportName], properties, channel);
+        const success = result?.success === true;
+        return {
+            type: success ? 'SUCCESS' : 'FAILURE',
+            message: result?.message || result?.exceptionMessage || result?.causeMessage
+                || (success ? 'TLS connection test successful.' : 'TLS connection test unsuccessful.')
+        };
+    }
 };
 
 /* ====================================================================== *
@@ -1383,6 +1404,7 @@ function TlsManagerPanel() {
 
 export function register(platform) {
     platform.registerConnectorPropertiesPanel(tlsPanel);
+    platform.registerConnectionTest?.(tlsConnectionTest);
 
     platform.registerSettingsPanel({
         label: 'TLS Manager',

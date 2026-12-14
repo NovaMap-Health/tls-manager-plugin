@@ -1,6 +1,6 @@
 // web/plugin.jsx
 import { platform } from "@oie/web-shell";
-import { ConnectorForm, h, clear, textInput, asBool, YES_NO, modal, icon, toast as toast2, confirmDialog, promptDialog, checkbox, pickFile } from "@oie/web-ui";
+import { ConnectorForm, h, clear, textInput, asBool, YES_NO, modal, icon, toast as toast2, confirmDialog, promptDialog, checkbox, pickFile, postConnectorProperties } from "@oie/web-ui";
 
 // web/tlsService.js
 import api from "@oie/web-api";
@@ -22412,6 +22412,24 @@ var tlsPanel = {
   defaults: (version) => tlsDefaults(version),
   component: TlsConnectorPanel
 };
+var connectionTestEndpoints = {
+  "HTTP Sender": `${EXT2}/testHttpsConnection`,
+  "TCP Sender": `${EXT2}/testTcpConnection`,
+  "Web Service Sender": `${EXT2}/testWsConnection`
+};
+var tlsConnectionTest = {
+  id: "tls-manager",
+  transports: Object.keys(connectionTestEndpoints),
+  isEnabled: (properties) => asBool(properties.pluginProperties?.[FQCN]?.isTlsManagerEnabled),
+  async run({ properties, channel, connector }) {
+    const result = await postConnectorProperties(connectionTestEndpoints[connector.transportName], properties, channel);
+    const success = result?.success === true;
+    return {
+      type: success ? "SUCCESS" : "FAILURE",
+      message: result?.message || result?.exceptionMessage || result?.causeMessage || (success ? "TLS connection test successful." : "TLS connection test unsuccessful.")
+    };
+  }
+};
 function certStatus(cert) {
   if (!cert || cert.parsedCertificate && cert.parsedCertificate.error) return { label: "Invalid", pip: "err" };
   const now = Date.now();
@@ -23180,6 +23198,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
 }
 function register(platform2) {
   platform2.registerConnectorPropertiesPanel(tlsPanel);
+  platform2.registerConnectionTest?.(tlsConnectionTest);
   platform2.registerSettingsPanel({
     label: "TLS Manager",
     order: 110,
