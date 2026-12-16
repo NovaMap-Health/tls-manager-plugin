@@ -108,9 +108,19 @@ class LocalCertificateKeysTest {
     }
 
     @Test
-    void keylessEntryIsRejectedForNewAlias() throws Exception {
+    void keylessEntryTakesTheKeyOfARenamedAlias() throws Exception {
+        // Renaming sends the same certificate under a new alias with no key. The key is found by public key.
+        PrivateKey resolved = resolve(keyless("renamed", cert));
+
+        assertArrayEquals(pair.getPrivate().getEncoded(), resolved.getEncoded());
+    }
+
+    @Test
+    void keylessEntryIsRejectedForNewAliasWithNoMatchingKey() throws Exception {
+        X509Certificate unrelated = selfSigned(generateKeyPair());
+
         WebApplicationException error = assertThrows(WebApplicationException.class,
-            () -> resolve(keyless("unknown", cert)));
+            () -> resolve(keyless("unknown", unrelated)));
 
         assertEquals(400, error.getResponse().getStatus());
     }

@@ -450,6 +450,8 @@ public final class CertificateService {
      * The private key for one entry of a local-certificate write. An entry with a key uses that key.
      * An entry without one keeps the key already stored under its alias, but only when its certificate
      * has the same public key as the stored certificate; otherwise the key would not match the certificate.
+     * An entry under a new alias (a rename) takes the key of the stored entry whose certificate has the
+     * same public key. Anything else is refused, since there is no key to keep.
      */
     private PrivateKey resolvePrivateKey(LocalCertificate certificate, X509Certificate cert, char[] password)
         throws CertificateException, NoSuchAlgorithmException, InvalidKeySpecException, IOException,
@@ -459,17 +461,36 @@ public final class CertificateService {
         }
 
         String alias = certificate.getAlias();
-        if (alias == null || !externalKeyStore.isKeyEntry(alias)) {
-            throw badRequest("Certificate \"" + alias + "\" has no private key. Supply the key, or use an alias "
-                + "that already has a key pair in the keystore.");
+        if (alias != null && externalKeyStore.isKeyEntry(alias)) {
+            Certificate stored = externalKeyStore.getCertificate(alias);
+            if (!Arrays.equals(stored.getPublicKey().getEncoded(), cert.getPublicKey().getEncoded())) {
+                throw badRequest("The certificate for \"" + alias + "\" does not match its stored private key. "
+                    + "Supply the private key with it.");
+            }
+            return (PrivateKey) externalKeyStore.getKey(alias, password);
         }
 
-        Certificate stored = externalKeyStore.getCertificate(alias);
-        if (!Arrays.equals(stored.getPublicKey().getEncoded(), cert.getPublicKey().getEncoded())) {
-            throw badRequest("The certificate for \"" + alias + "\" does not match its stored private key. "
-                + "Supply the private key with it.");
+        String storedAlias = aliasWithPublicKey(cert);
+        if (storedAlias != null) {
+            return (PrivateKey) externalKeyStore.getKey(storedAlias, password);
         }
-        return (PrivateKey) externalKeyStore.getKey(alias, password);
+        throw badRequest("Certificate \"" + alias + "\" has no private key. Supply the key, or use an alias "
+            + "that already has a key pair in the keystore.");
+    }
+
+    /** The alias of a stored key entry whose certificate has the same public key, or null if none does. */
+    private String aliasWithPublicKey(X509Certificate cert) throws KeyStoreException {
+        byte[] publicKey = cert.getPublicKey().getEncoded();
+        for (String storedAlias : Collections.list(externalKeyStore.aliases())) {
+            if (!externalKeyStore.isKeyEntry(storedAlias)) {
+                continue;
+            }
+            Certificate stored = externalKeyStore.getCertificate(storedAlias);
+            if (stored != null && Arrays.equals(stored.getPublicKey().getEncoded(), publicKey)) {
+                return storedAlias;
+            }
+        }
+        return null;
     }
 
     public List<TrustedCertificate> retrieveRemoteCertificates(String urlString) {

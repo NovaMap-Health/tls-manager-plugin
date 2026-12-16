@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Box, Paper, Dialog, DialogTitle, DialogContent, DialogActions, Button } from '@mui/material'
 import { useSearchParams } from 'react-router-dom'
 import TabsWithCounts from '../components/TabsWithCounts'
@@ -7,10 +7,10 @@ import StoreToolbar from '../components/StoreToolbar'
 import SearchInput from '../components/SearchInput'
 import CertificateList from '../components/CertificateList'
 import useCertificates from '../hooks/useCertificates'
+import { fetchCanManageCertificates } from '../services/tlsService'
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import VpnKeyIcon from '@mui/icons-material/VpnKey'
-import ImportTrustedCertificateDialog from '../components/ImportTrustedCertificateDialog'
 import ImportPrivateCertificateDialog from '../components/ImportPrivateCertificateDialog'
 import ImportFromUrlDialogContent from '../components/ImportFromUrlDialogContent'
 import ImportCertificateChainDialogContent from '../components/ImportCertificateChainDialogContent'
@@ -30,6 +30,13 @@ export default function TlsManagement() {
   
   const { all, counts, filterBy, loading, error, refetch, getCertificatesByStore, privateKeysRevealed, setPrivateKeysRevealed } = useCertificates(tabKey)
   const { showSuccess, showError } = useNotification()
+  // Write actions and the private-key reveal need Manage TLS Certificates. Hidden until rbac answers.
+  const [canManage, setCanManage] = useState(false)
+  useEffect(() => {
+    let active = true
+    fetchCanManageCertificates().then((allowed) => { if (active) setCanManage(allowed) })
+    return () => { active = false }
+  }, [])
   const [search, setSearch] = useState('')
 
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -157,19 +164,19 @@ export default function TlsManagement() {
     },
     trusted: {
       title: 'Additional Trusted Certificates',
-      actions: [
+      actions: canManage ? [
         { key: 'import', label: 'Import Certificate', color: 'info', onClick: () => openImportDialog() },
         { key: 'import-url', label: 'Import from URL', color: 'info', onClick: () => openDialog({ type: 'import-from-url', title: 'Import Certificate from URL', props: { targetStore: 'trusted' } }) },
 
-      ],
+      ] : [],
     },
     private: {
       title: 'Local Key Pairs',
-      actions: [
+      actions: canManage ? [
         { key: 'show-private-keys', label: privateKeysRevealed ? 'Hide Private Keys' : 'Show Private Keys', color: 'warning', onClick: handleTogglePrivateKeys },
         { key: 'import-cert', label: 'Import Key Pair', color: 'info', onClick: () => openImportDialog() },
 
-      ],
+      ] : [],
     },
   }
 
@@ -189,8 +196,8 @@ export default function TlsManagement() {
             error={error} 
             onViewDetails={handleViewDetails}
             onExport={handleExport}
-            onEditAlias={handleEditAlias}
-            onRemove={handleRemove}
+            onEditAlias={canManage ? handleEditAlias : undefined}
+            onRemove={canManage ? handleRemove : undefined}
             showPrivateKeys={privateKeysRevealed}
           />
         </Box>
@@ -206,8 +213,8 @@ export default function TlsManagement() {
             error={error} 
             onViewDetails={handleViewDetails}
             onExport={handleExport}
-            onEditAlias={handleEditAlias}
-            onRemove={handleRemove}
+            onEditAlias={canManage ? handleEditAlias : undefined}
+            onRemove={canManage ? handleRemove : undefined}
             showPrivateKeys={privateKeysRevealed}
           />
         </Box>
@@ -223,8 +230,8 @@ export default function TlsManagement() {
             error={error} 
             onViewDetails={handleViewDetails}
             onExport={handleExport}
-            onEditAlias={handleEditAlias}
-            onRemove={handleRemove}
+            onEditAlias={canManage ? handleEditAlias : undefined}
+            onRemove={canManage ? handleRemove : undefined}
             showPrivateKeys={privateKeysRevealed}
           />
         </Box>

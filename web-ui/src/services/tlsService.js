@@ -25,7 +25,6 @@ let internalStore = {
 
 // Load from localStorage if available
 const STORAGE_KEY = 'tls-manager-store'
-const CHANNEL_ASSIGNMENTS_KEY = 'tls-manager-channel-assignments'
 
 try {
   const stored = localStorage.getItem(STORAGE_KEY)
@@ -292,10 +291,39 @@ export async function fetchTrustedCertificates() {
   }
 }
 
+const MANAGE_TLS_CERTIFICATES = 'Manage TLS Certificates'
+
 /**
- * Fetch local certificates (private store)
- * @returns {Promise<Array>} Array of parsed certificate objects with private keys
+ * Whether the signed-in user holds Manage TLS Certificates, from rbac's my-permissions.
+ * Without rbac the endpoint is missing (404): every action stays visible and the server still
+ * enforces it. Any other failure hides the write actions.
+ * @returns {Promise<boolean>}
  */
+export async function fetchCanManageCertificates() {
+  try {
+    const response = await api.get('/api/extensions/rbac/my-permissions')
+    return permissionNames(response.data).includes(MANAGE_TLS_CERTIFICATES)
+  } catch (error) {
+    return error.response?.status === 404
+  }
+}
+
+/**
+ * The permission names in rbac's my-permissions body. The engine serializes the Set<String> with
+ * XStream, under a root key: {"linked-hash-set":{"string":["a","b"]}}. One permission arrives as
+ * {"string":"a"} and none as {"linked-hash-set":""}.
+ */
+export function permissionNames(data) {
+  let value = data
+  if (value && typeof value === 'object' && !Array.isArray(value) && value.string === undefined) {
+    const keys = Object.keys(value).filter((key) => !key.startsWith('@'))
+    if (keys.length === 1) value = value[keys[0]]
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) value = value.string
+  if (value === undefined || value === null || value === '') return []
+  return [].concat(value).map(String)
+}
+
 /**
  * Fetch local certificates (private store) without their private keys.
  * @returns {Promise<Array>} Parsed certificate objects. `rawPrivateKey` is undefined.
@@ -506,6 +534,19 @@ async function listForWrite(store, currentCertificates) {
   throw new Error('Invalid store type')
 }
 
+// The server's reason, in order: a JSON message, a plain-text body (400s carry one), then the
+// HTTP reason phrase (rbac's "Missing permission: ..." arrives there with an empty body), then axios's text.
+function errorMessageOf(error, fallback) {
+  const data = error?.response?.data
+  if (data && typeof data === 'object' && typeof data.message === 'string' && data.message.trim()) {
+    return data.message.trim()
+  }
+  if (typeof data === 'string' && data.trim() && !data.trim().startsWith('<')) {
+    return data.trim()
+  }
+  return error?.response?.statusText || error?.message || fallback
+}
+
 export async function updateCertificates(targetStore, certificateData, currentCertificates = null) {
   try {
     const { alias, pemText, privateKeyText } = certificateData
@@ -563,7 +604,7 @@ export async function updateCertificates(targetStore, certificateData, currentCe
       throw new Error('Invalid store type')
     }
   } catch (error) {
-    const errorMessage = error.response?.data?.message || error.message || 'Failed to update certificates'
+    const errorMessage = errorMessageOf(error, 'Failed to update certificates')
     notificationService.showError(errorMessage)
     throw new Error(errorMessage)
   }
@@ -614,7 +655,7 @@ export async function updateCertificateAlias(store, oldAlias, newAlias, currentC
       throw new Error('Invalid store type')
     }
   } catch (error) {
-    const errorMessage = error.response?.data?.message || error.message || 'Failed to update certificate alias'
+    const errorMessage = errorMessageOf(error, 'Failed to update certificate alias')
     notificationService.showError(errorMessage)
     throw new Error(errorMessage)
   }
@@ -662,7 +703,7 @@ export async function removeCertificate(store, alias, currentCertificates = null
       throw new Error('Invalid store type')
     }
   } catch (error) {
-    const errorMessage = error.response?.data?.message || error.message || 'Failed to remove certificate'
+    const errorMessage = errorMessageOf(error, 'Failed to remove certificate')
     notificationService.showError(errorMessage)
     throw new Error(errorMessage)
   }
