@@ -43,7 +43,7 @@ const React = platform.React;
 import { ConnectorForm, h, clear, textInput, asBool, YES_NO, modal, icon, toast, confirmDialog, promptDialog, checkbox, pickFile } from '@oie/web-ui';
 import {
     fetchSystemCertificates, fetchTrustedCertificates, fetchLocalCertificates,
-    fetchRemoteCertificates, updateCertificates, updateCertificateAlias, removeCertificate
+    fetchRemoteCertificates, updateCertificates, updateCertificateAlias, removeCertificate, fetchPrivateKeyFor
 } from './tlsService.js';
 import { isValidPemCertificate, isValidPemPrivateKey, parseCertificateChainFromPem, base64ToPem, base64ToPrivateKeyPem, parseCertificate, getSuggestedAlias } from './certificateUtils.js';
 import { verifyCertificate } from './verificationUtils.js';
@@ -700,8 +700,8 @@ function certTableEl(certs, store, act) {
                         <td className="num">{(c.channelsInUse || []).length || ''}</td>
                         <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                             <button type="button" className="btn btn-sm" onClick={() => act.openDetails(c)}>Details</button>
-                            {store !== 'native' && <button type="button" className="btn btn-sm" disabled={!act.canWrite} onClick={() => act.editAlias(c)}>Edit</button>}
-                            {store !== 'native' && <button type="button" className="btn btn-sm btn-danger" disabled={!act.canWrite} onClick={() => act.removeCert(c)}>Delete</button>}
+                            {store !== 'native' && act.canManage && <button type="button" className="btn btn-sm" disabled={!act.canWrite} onClick={() => act.editAlias(c)}>Edit</button>}
+                            {store !== 'native' && act.canManage && <button type="button" className="btn btn-sm btn-danger" disabled={!act.canWrite} onClick={() => act.removeCert(c)}>Delete</button>}
                         </td>
                     </tr>
                 );
@@ -984,6 +984,8 @@ function TlsManagerPanel() {
             : h('div', mono ? { className: 'mono', style: { fontSize: '12px', wordBreak: 'break-all' } } : {}, value == null || value === '' ? '—' : String(value)));
 
     function openDetails(cert) {
+        // Keys are not in the list, so a row that has one is fetched on demand.
+        const privateKeyOf = () => (cert.rawPrivateKey ? Promise.resolve(cert.rawPrivateKey) : fetchPrivateKeyFor(cert.alias));
         const p = cert.parsedCertificate || {};
         const san = p.subjectAltNames || {};
         const s = certStatus(cert);
@@ -1008,9 +1010,24 @@ function TlsManagerPanel() {
         const pem = h('pre.mono', { style: { display: 'none', fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--bg2)', padding: '8px', borderRadius: '4px', maxHeight: '220px', overflow: 'auto' } }, cert.rawCertificate || '');
         const pemToggle = h('a', { href: '#', style: { color: 'var(--accent)' }, onClick: (e) => { e.preventDefault(); pem.style.display = pem.style.display === 'none' ? 'block' : 'none'; } }, 'Show / hide raw certificate (PEM)');
         body.appendChild(h('div', { style: { marginTop: '10px' } }, pemToggle, pem));
-        if (cert.hasPrivateKey && cert.rawPrivateKey) {
-            const key = h('pre.mono', { style: { display: 'none', fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--bg2)', padding: '8px', borderRadius: '4px', maxHeight: '180px', overflow: 'auto' } }, cert.rawPrivateKey);
-            const keyToggle = h('a', { href: '#', style: { color: 'var(--accent)' }, onClick: (e) => { e.preventDefault(); key.style.display = key.style.display === 'none' ? 'block' : 'none'; } }, 'Show / hide private key');
+        // The list carries no private keys. They are fetched when the admin asks to see one.
+        if (cert.hasPrivateKey) {
+            let keyLoaded = false;
+            const key = h('pre.mono', { style: { display: 'none', fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--bg2)', padding: '8px', borderRadius: '4px', maxHeight: '180px', overflow: 'auto' } });
+            const keyToggle = h('a', { href: '#', style: { color: 'var(--accent)' } }, 'Show / hide private key');
+            keyToggle.addEventListener('click', async (e) => {
+                e.preventDefault();
+                if (key.style.display !== 'none') { key.style.display = 'none'; return; }
+                key.style.display = 'block';
+                if (keyLoaded) return;
+                key.textContent = 'Loading…';
+                try {
+                    key.textContent = await privateKeyOf() || 'No private key stored for this alias.';
+                    keyLoaded = true;
+                } catch (err) {
+                    key.textContent = 'Could not load the private key: ' + err.message;
+                }
+            });
             body.appendChild(h('div', { style: { marginTop: '8px' } }, keyToggle, key));
         }
         const verifyOut = h('div', { style: { marginTop: '10px' } });
@@ -1020,7 +1037,10 @@ function TlsManagerPanel() {
             clear(verifyOut);
             verifyOut.appendChild(h('div.text-text-faint', { style: { fontSize: '12px' } }, 'Verifying…'));
             try {
-                const res = await verifyCertificate(toCertPem(cert.rawCertificate), cert.rawPrivateKey ? toKeyPem(cert.rawPrivateKey) : null);
+                // Use the key only if it is already loaded (Show private key loads it). Otherwise check
+                // the certificate alone, as the Certificate Manager page does; reading keys needs Manage.
+                const keyText = cert.hasPrivateKey ? cert.rawPrivateKey || null : null;
+                const res = await verifyCertificate(toCertPem(cert.rawCertificate), keyText ? toKeyPem(keyText) : null);
                 if (mountedRef.current && verifyOut.isConnected) renderVerification(verifyOut, res);
             } catch (err) {
                 if (mountedRef.current && verifyOut.isConnected) renderVerification(verifyOut, { success: false, error: 'Verification failed: ' + err.message });
@@ -1345,8 +1365,10 @@ function TlsManagerPanel() {
 
     const tabDef = STORE_TABS.find((t) => t.key === tab) || STORE_TABS[0];
     const storeState = storeStateRef.current[tab];
-    const canWrite = storeState.status === 'ready' && !writePendingRef.current;
-    const act = { openDetails, editAlias, removeCert, canWrite };
+    // Hidden unless the signed-in role holds the Manage TLS Certificates task. The server still enforces it.
+    const canManage = typeof platform.checkTask === 'function' ? platform.checkTask('settings_TLS Manager', 'doSave') : true;
+    const canWrite = canManage && storeState.status === 'ready' && !writePendingRef.current;
+    const act = { openDetails, editAlias, removeCert, canWrite, canManage };
 
     return (
         <div>
@@ -1362,10 +1384,10 @@ function TlsManagerPanel() {
                     {tabDef.label}
                     <div className="panel-tools">
                         <button type="button" className="btn btn-sm" disabled={writePendingRef.current} onClick={refresh}>Refresh</button>
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={() => openImportFile('trusted')}>Import Certificate</button>}
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportChain}>Import Chain</button>}
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportUrl}>Import from URL</button>}
-                        {tab === 'private' && <button type="button" className="btn btn-sm btn-primary" disabled={!canWrite} onClick={() => openImportFile('private')}>Import Key Pair</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={() => openImportFile('trusted')}>Import Certificate</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportChain}>Import Chain</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportUrl}>Import from URL</button>}
+                        {canManage && tab === 'private' && <button type="button" className="btn btn-sm btn-primary" disabled={!canWrite} onClick={() => openImportFile('private')}>Import Key Pair</button>}
                     </div>
                 </div>
                 <div className="panel-body flush">

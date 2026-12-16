@@ -16,6 +16,7 @@ import com.mirth.connect.connectors.http.HttpDispatcherProperties;
 import com.mirth.connect.connectors.tcp.TcpDispatcherProperties;
 import com.mirth.connect.connectors.ws.DefinitionServiceMap;
 import com.mirth.connect.connectors.ws.WebServiceDispatcherProperties;
+import org.openintegrationengine.tlsmanager.shared.TLSPermissions;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -63,6 +64,7 @@ public interface TLSServletInterface extends BaseServletInterface {
         })
     @MirthOperation(
         name = "getImportedCertificates",
+        permission = TLSPermissions.VIEW_CERTIFICATES,
         display = "Get list of imported certificates",
         type = Operation.ExecuteType.ASYNC
     )
@@ -78,6 +80,7 @@ public interface TLSServletInterface extends BaseServletInterface {
         })
     @MirthOperation(
         name = "getClientCertificates",
+        permission = TLSPermissions.VIEW_CERTIFICATES,
         display = "Get list of client certificates",
         type = Operation.ExecuteType.ASYNC
     )
@@ -94,6 +97,7 @@ public interface TLSServletInterface extends BaseServletInterface {
         })
     @MirthOperation(
         name = "getTlsKeystore",
+        permission = TLSPermissions.MANAGE_CERTIFICATES,
         display = "Retrieve current additional keystore as byte array",
         type = Operation.ExecuteType.ASYNC
     )
@@ -107,6 +111,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "setTlsKeystore",
+        permission = TLSPermissions.MANAGE_CERTIFICATES,
         display = "Write the additional truststore from the given byte array",
         type = Operation.ExecuteType.ASYNC
     )
@@ -137,6 +142,7 @@ public interface TLSServletInterface extends BaseServletInterface {
         })
     @MirthOperation(
         name = "getSystemCertificates",
+        permission = TLSPermissions.VIEW_CERTIFICATES,
         display = "Get the certificates from the system truststore",
         type = Operation.ExecuteType.ASYNC
     )
@@ -154,10 +160,29 @@ public interface TLSServletInterface extends BaseServletInterface {
         })
     @MirthOperation(
         name = "getLocalCertificates",
-        display = "Get the certificate/key pairs from the keystore",
+        permission = TLSPermissions.VIEW_CERTIFICATES,
+        display = "Get the certificates in the keystore, without private keys",
         type = Operation.ExecuteType.ASYNC
     )
     List<TrustedCertificate> getLocalCertificates();
+
+    @GET
+    @Path("/localCertificates/withKeys")
+    @Produces({APPLICATION_XML, APPLICATION_JSON})
+    @ApiResponse(
+        responseCode = "200",
+        description = "Retrieve certificate/key pairs from current additional keystore",
+        content = {
+            @Content(mediaType = APPLICATION_JSON, schema = @Schema(implementation = List.class)),
+            @Content(mediaType = APPLICATION_XML, schema = @Schema(implementation = List.class))
+        })
+    @MirthOperation(
+        name = "getLocalCertificatesWithKeys",
+        permission = TLSPermissions.MANAGE_CERTIFICATES,
+        display = "Get the certificate/key pairs from the keystore, including private keys",
+        type = Operation.ExecuteType.ASYNC
+    )
+    List<TrustedCertificate> getLocalCertificatesWithKeys();
 
     @PUT
     @Path("/localCertificates")
@@ -167,6 +192,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "setLocalCertificates",
+        permission = TLSPermissions.MANAGE_CERTIFICATES,
         display = "Write the keystore from the given certificate/key pair list",
         type = Operation.ExecuteType.ASYNC
     )
@@ -191,6 +217,7 @@ public interface TLSServletInterface extends BaseServletInterface {
         })
     @MirthOperation(
         name = "getTrustedCertificates",
+        permission = TLSPermissions.VIEW_CERTIFICATES,
         display = "Get the certificates from the truststore",
         type = Operation.ExecuteType.ASYNC
     )
@@ -204,6 +231,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "setTrustedCertificates",
+        permission = TLSPermissions.MANAGE_CERTIFICATES,
         display = "Write the additional truststore from the given certificate list",
         type = Operation.ExecuteType.ASYNC
     )
@@ -227,6 +255,7 @@ public interface TLSServletInterface extends BaseServletInterface {
         })
     @MirthOperation(
         name = "getRemoteCertificates",
+        permission = TLSPermissions.MANAGE_CERTIFICATES,
         display = "Retrieve the list of certificates served at a certain URL",
         type = Operation.ExecuteType.ASYNC
     )
@@ -261,6 +290,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "testTcpConnection",
+        permission = TLSPermissions.TEST_TLS_CONNECTIONS,
         display = "Test TLS Connection in TCP Senders",
         type = Operation.ExecuteType.ASYNC,
         auditable = false
@@ -311,6 +341,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "testHttpsConnection",
+        permission = TLSPermissions.TEST_TLS_CONNECTIONS,
         display = "Test TLS Connection in HTTP Senders",
         type = Operation.ExecuteType.ASYNC,
         auditable = false
@@ -361,6 +392,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "testWsConnection",
+        permission = TLSPermissions.TEST_TLS_CONNECTIONS,
         display = "Test TLS Connection in Web Service Sender",
         type = Operation.ExecuteType.ASYNC,
         auditable = false
@@ -383,6 +415,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "cacheWsdlFromUrl",
+        permission = TLSPermissions.TEST_TLS_CONNECTIONS,
         display = "Download and cache WSDL",
         type = Operation.ExecuteType.ASYNC,
         auditable = false
@@ -407,45 +440,6 @@ public interface TLSServletInterface extends BaseServletInterface {
     ) throws ClientException;
 
     @POST
-    @Path("/_isWsdlCached")
-    @Consumes({"application/x-www-form-urlencoded"})
-    @io.swagger.v3.oas.annotations.Operation(
-        summary = "Returns true if the definition tree for the WSDL is cached by the server."
-    )
-    @MirthOperation(
-        name = "isWsdlCached",
-        display = "Check if WSDL is cached",
-        type = Operation.ExecuteType.ASYNC,
-        auditable = false
-    )
-    boolean isWsdlCached(
-        @Param("channelId")
-        @Parameter(description = "The ID of the channel.", required = true, schema = @Schema(description = "The ID of the channel."))
-        @FormParam("channelId")
-        String channelId,
-
-        @Param("channelName")
-        @Parameter(description = "The name of the channel.", schema = @Schema(description = "The name of the channel."))
-        @FormParam("channelName")
-        String channelName,
-
-        @Param("wsdlUrl")
-        @Parameter(description = "The full URL to the WSDL describing the web service method to be called.", required = true, schema = @Schema(description = "The full URL to the WSDL describing the web service method to be called."))
-        @FormParam("wsdlUrl")
-        String wsdlUrl,
-
-        @Param("username")
-        @Parameter(description = "Username used to authenticate to the web server.", schema = @Schema(description = "Username used to authenticate to the web server."))
-        @FormParam("username")
-        String username,
-
-        @Param(value = "password", excludeFromAudit = true)
-        @Parameter(description = "Password used to authenticate to the web server.", schema = @Schema(description = "Password used to authenticate to the web server."))
-        @FormParam("password")
-        String password
-    ) throws ClientException;
-
-    @POST
     @Path("/getDefinition")
     @Consumes({"application/x-www-form-urlencoded"})
     @io.swagger.v3.oas.annotations.Operation(
@@ -453,6 +447,7 @@ public interface TLSServletInterface extends BaseServletInterface {
     )
     @MirthOperation(
         name = "getDefinition",
+        permission = TLSPermissions.TEST_TLS_CONNECTIONS,
         display = "Get WSDL Definition",
         type = Operation.ExecuteType.ASYNC,
         auditable = false

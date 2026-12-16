@@ -18,7 +18,7 @@ function buildPlugin() {
   echo
   echo "########################################"
   shortHash=$(git rev-parse --short HEAD)
-  mvn install package -DskipTests -Dgit.hash="$shortHash"
+  mvn install package -Dgit.hash="$shortHash"
 
   PLUGIN_PATH=$(mvn exec:exec --non-recursive --quiet -Dexec.executable="echo" -Dexec.args='${mirth.plugin.path}')
   ARTIFACT_ID=$(mvn exec:exec --non-recursive --quiet -Dexec.executable="echo" -Dexec.args='${project.artifactId}')

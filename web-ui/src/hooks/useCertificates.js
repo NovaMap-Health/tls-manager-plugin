@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchSystemCertificates, fetchTrustedCertificates, fetchLocalCertificates } from '../services/tlsService'
+import { fetchSystemCertificates, fetchTrustedCertificates, fetchLocalCertificates, fetchLocalCertificatesWithKeys } from '../services/tlsService'
 
 function normalize(text) {
   return (text || '').toString().toLowerCase()
@@ -33,6 +33,11 @@ export default function useCertificates(tabKey = 'native') {
     private: '',
   })
 
+  // Whether the private store is loaded with its private keys. Off by default; turned on by
+  // the page's "Show Private Keys" action. Kept in a ref too, because fetchByTab is memoised.
+  const [privateKeysRevealed, setPrivateKeysRevealedState] = useState(false)
+  const privateKeysRevealedRef = useRef(false)
+
   // Use refs to track state without causing re-renders or dependency issues
   const certificatesByTabRef = useRef(certificatesByTab)
   const loadingByTabRef = useRef(loadingByTab)
@@ -50,13 +55,14 @@ export default function useCertificates(tabKey = 'native') {
   const fetchFunctions = {
     native: fetchSystemCertificates,
     trusted: fetchTrustedCertificates,
-    private: fetchLocalCertificates,
+    private: () => (privateKeysRevealedRef.current ? fetchLocalCertificatesWithKeys() : fetchLocalCertificates()),
   }
 
+  // Resolves true when the tab's list was loaded, false when the load failed.
   const fetchByTab = useCallback(async (key, force = false) => {
     // Check current state using refs to avoid stale closures
     if (!force && (loadingByTabRef.current[key] || certificatesByTabRef.current[key].length > 0)) {
-      return
+      return true
     }
 
     setLoadingByTab((prev) => ({ ...prev, [key]: true }))
@@ -70,13 +76,29 @@ export default function useCertificates(tabKey = 'native') {
       
       const data = await fetchFn()
       setCertificatesByTab((prev) => ({ ...prev, [key]: data }))
+      return true
     } catch (e) {
       // Service already shows notification, just update error state
       setErrorByTab((prev) => ({ ...prev, [key]: `Failed to load certificates` }))
+      return false
     } finally {
       setLoadingByTab((prev) => ({ ...prev, [key]: false }))
     }
   }, []) // Empty dependencies - use refs to access current state
+
+  // Shows or hides private keys in the private store. Showing keeps the current list until the keyed
+  // list arrives; if the server refuses (for example, no Manage TLS Certificates), the view stays keyless.
+  const setPrivateKeysRevealed = useCallback(async (revealed) => {
+    privateKeysRevealedRef.current = revealed
+    setPrivateKeysRevealedState(revealed)
+    const loaded = await fetchByTab('private', true)
+    if (!loaded && revealed) {
+      privateKeysRevealedRef.current = false
+      setPrivateKeysRevealedState(false)
+      setErrorByTab((prev) => ({ ...prev, private: '' }))
+    }
+    return loaded
+  }, [fetchByTab])
 
   // Preload all certificate types on mount
   useEffect(() => {
@@ -161,7 +183,9 @@ export default function useCertificates(tabKey = 'native') {
     filterBy, 
     refetch,
     getCertificatesByStore,
-    certificatesByTab // Also expose directly for convenience
+    certificatesByTab, // Also expose directly for convenience
+    privateKeysRevealed,
+    setPrivateKeysRevealed,
   }
 }
 
