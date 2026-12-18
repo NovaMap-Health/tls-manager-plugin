@@ -109,9 +109,13 @@ public class TLSTcpConfiguration extends DefaultTcpConfiguration {
 
     private <T> T getConnectorProperties(Class<T> propertiesClass, Connector connector) {
         var connectorProperties = connector.getConnectorProperties();
-        if (connectorProperties == null) return null;
+        if (connectorProperties == null) {
+            return null;
+        }
         var pluginProperties = connectorProperties.getPluginProperties();
-        if (pluginProperties == null) return null;
+        if (pluginProperties == null) {
+            return null;
+        }
         return pluginProperties.stream()
             .filter(propertiesClass::isInstance)
             .findFirst()

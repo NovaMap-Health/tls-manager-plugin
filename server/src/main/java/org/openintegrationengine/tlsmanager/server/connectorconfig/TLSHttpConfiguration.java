@@ -146,7 +146,12 @@ public class TLSHttpConfiguration extends DefaultHttpConfiguration {
     }
 
     private <T> T getConnectorProperties(Class<T> propertiesClass, Connector connector) {
-        return connector.getConnectorProperties().getPluginProperties()
+        var connectorProperties = connector.getConnectorProperties();
+        if (connectorProperties == null || connectorProperties.getPluginProperties() == null) {
+            return null;
+        }
+
+        return connectorProperties.getPluginProperties()
             .stream()
             .filter(propertiesClass::isInstance)
             .findFirst()
