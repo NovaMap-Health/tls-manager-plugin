@@ -23,7 +23,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.glassfish.jersey.media.multipart.FormDataParam;
 import org.openintegrationengine.tlsmanager.shared.TLSPluginConstants;
 import org.openintegrationengine.tlsmanager.shared.models.ConnectionTestResult;
 import org.openintegrationengine.tlsmanager.shared.models.LocalCertificate;
@@ -38,12 +37,10 @@ import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.MediaType;
-import java.io.InputStream;
 import java.util.List;
 import java.util.Set;
 
 import static javax.ws.rs.core.MediaType.APPLICATION_JSON;
-import static javax.ws.rs.core.MediaType.APPLICATION_OCTET_STREAM;
 import static javax.ws.rs.core.MediaType.APPLICATION_XML;
 
 @Path("/tlsmanager")
@@ -82,48 +79,6 @@ public interface TLSServletInterface extends BaseServletInterface {
         type = Operation.ExecuteType.ASYNC
     )
     Set<String> getClientCertificates();
-
-    @GET
-    @Path("/keystore")
-    @Produces({APPLICATION_OCTET_STREAM})
-    @ApiResponse(
-        responseCode = "200",
-        description = "Retrieve current additional keystore as byte array",
-        content = {
-            @Content(mediaType = APPLICATION_OCTET_STREAM, schema = @Schema(type = "string", format = "binary")),
-        })
-    @MirthOperation(
-        name = "getTlsKeystore",
-        display = "Retrieve current additional keystore as byte array",
-        type = Operation.ExecuteType.ASYNC
-    )
-    byte[] getKeystore();
-
-    @POST
-    @Path("/truststore")
-    @Consumes(MediaType.MULTIPART_FORM_DATA)
-    @io.swagger.v3.oas.annotations.Operation(
-        summary = "Overwrite the in use truststore"
-    )
-    @MirthOperation(
-        name = "setTlsKeystore",
-        display = "Write the additional truststore from the given byte array",
-        type = Operation.ExecuteType.ASYNC
-    )
-    String setTruststore(
-        @Param("inputStream")
-        @Parameter(
-            description = "The truststore file to upload.",
-            schema = @Schema(description = "The truststore file to upload.", type = "string", format = "binary")
-        )
-        @FormDataParam("file") InputStream inputStream,
-
-        @Param("password")
-        @Parameter(description = "Truststore password")
-        @Schema(description = "Truststore password", type = "string")
-        @FormDataParam("password")
-        String password
-    ) throws ClientException;
 
     @GET
     @Path("/systemCertificates")
