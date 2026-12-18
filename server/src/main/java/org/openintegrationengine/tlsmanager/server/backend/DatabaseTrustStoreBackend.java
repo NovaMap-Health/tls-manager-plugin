@@ -7,6 +7,7 @@ package org.openintegrationengine.tlsmanager.server.backend;
 
 import com.mirth.connect.server.controllers.ConfigurationController;
 import com.mirth.connect.server.controllers.ControllerFactory;
+import com.mirth.connect.server.util.SqlConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.openintegrationengine.tlsmanager.shared.TLSPluginConstants;
 
@@ -17,6 +18,7 @@ import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 import java.util.Base64;
+import java.util.Map;
 
 @Slf4j
 public class DatabaseTrustStoreBackend implements TrustStoreBackend {
@@ -46,6 +48,13 @@ public class DatabaseTrustStoreBackend implements TrustStoreBackend {
             return;
         }
 
+        // getProperty returns null both for a missing row and for a failed query, so a null here proves nothing.
+        // Never create (and so overwrite) the row unless a read that propagates errors confirms it is absent.
+        if (readRowOrThrow() != null) {
+            log.debug("Using existing keystore from config column {}", databaseColumn);
+            return;
+        }
+
         try {
             var keystore = KeyStore.getInstance(TLSPluginConstants.PKCS12);
             keystore.load(null, new char[0]);
@@ -58,6 +67,23 @@ public class DatabaseTrustStoreBackend implements TrustStoreBackend {
         } catch (IOException | KeyStoreException | CertificateException | NoSuchAlgorithmException e) {
             log.error("Error initializing keystore", e);
             throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Same query ConfigurationController#getProperty runs, but without swallowing errors: returns null only when
+     * the query succeeded and found no row, and throws if the query fails.
+     */
+    private String readRowOrThrow() {
+        try {
+            return SqlConfig.getInstance().getReadOnlySqlSessionManager().selectOne(
+                "Configuration.selectProperty",
+                Map.of("category", TLSPluginConstants.PLUGIN_POINTNAME, "name", databaseColumn)
+            );
+        } catch (RuntimeException e) {
+            throw new IllegalStateException(
+                "Could not read stored " + databaseColumn + "; not creating a new one over it", e
+            );
         }
     }
 
