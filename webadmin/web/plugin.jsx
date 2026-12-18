@@ -86,7 +86,12 @@ const api = platform.api;
  * Engine JSON renders a set as { string: [...] } (bare object when it has
  * one element) and an empty/missing set as '' or null. Writes follow the
  * same convention used by core views (channel-editor code template libs). */
-const setToList = (v) => api.asList(v, 'string').map(String).filter(s => s.length);
+/* XStream writes Collections.emptySet() as <x class="empty-set"/>, which arrives
+ * as { '@class': 'empty-set' } (no 'string' key). Treat any such object as empty. */
+const setToList = (v) => {
+    if (v && typeof v === 'object' && !Array.isArray(v) && v.string === undefined) return [];
+    return api.asList(v, 'string').map(String).filter(s => typeof s === 'string' && s.length);
+};
 const listToSet = (list) => (list && list.length) ? { string: [...list] } : '';
 
 /* List<TrustedCertificate>/List<LocalCertificate> arrive (after the api
