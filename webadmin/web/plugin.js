@@ -21787,7 +21787,10 @@ var CLIENT_AUTH_MODES = [
 ];
 var FALLBACK_PROTOCOLS = ["TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1"];
 var api2 = platform.api;
-var setToList = (v) => api2.asList(v, "string").map(String).filter((s) => s.length);
+var setToList = (v) => {
+  if (v && typeof v === "object" && !Array.isArray(v) && v.string === void 0) return [];
+  return api2.asList(v, "string").map(String).filter((s) => typeof s === "string" && s.length);
+};
 var listToSet = (list) => list && list.length ? { string: [...list] } : "";
 function certList(value) {
   if (value === null || value === void 0 || value === "") return [];
