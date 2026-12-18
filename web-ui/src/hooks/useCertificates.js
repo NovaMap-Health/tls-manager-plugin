@@ -78,8 +78,9 @@ export default function useCertificates(tabKey = 'native') {
       setCertificatesByTab((prev) => ({ ...prev, [key]: data }))
       return true
     } catch (e) {
-      // Service already shows notification, just update error state
-      setErrorByTab((prev) => ({ ...prev, [key]: `Failed to load certificates` }))
+      // Service already shows a notification (except for permission errors); keep the permission message inline
+      const message = /permission/i.test(e?.message || '') ? e.message : 'Failed to load certificates'
+      setErrorByTab((prev) => ({ ...prev, [key]: message }))
       return false
     } finally {
       setLoadingByTab((prev) => ({ ...prev, [key]: false }))

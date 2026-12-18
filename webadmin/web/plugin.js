@@ -21690,8 +21690,16 @@ async function enrich(cert, store) {
     fingerprintSha1: parsed.fingerprintSha1
   };
 }
+var VIEW_FORBIDDEN_MESSAGE = 'You do not have permission to view certificates. Ask your administrator to grant the "View TLS Certificates" permission.';
 async function fetchStore(path, key, store) {
-  const data = await api.get(`${EXT}/${path}`);
+  let data;
+  try {
+    data = await api.get(`${EXT}/${path}`);
+  } catch (err) {
+    const status = err && (err.response && err.response.status || err.status);
+    if (status === 403) throw Object.assign(new Error(VIEW_FORBIDDEN_MESSAGE), { status: 403 });
+    throw err;
+  }
   const out = [];
   for (const cert of listOf(data, key)) {
     if (!cert || !cert.certificate || !String(cert.certificate).trim()) continue;
@@ -22651,7 +22659,7 @@ function TlsManagerPanel() {
       } else {
         storeStateRef.current[key] = {
           status: "error",
-          error: `Unable to load ${label}. ${result.reason?.message || "The request failed."} Refresh successfully before making changes.`
+          error: result.reason?.status === 403 ? result.reason.message : `Unable to load ${label}. ${result.reason?.message || "The request failed."} Refresh successfully before making changes.`
         };
       }
     });

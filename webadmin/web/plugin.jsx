@@ -911,7 +911,9 @@ function TlsManagerPanel() {
                 // rows for inspection, but prohibit whole-store writes until reload.
                 storeStateRef.current[key] = {
                     status: 'error',
-                    error: `Unable to load ${label}. ${result.reason?.message || 'The request failed.'} Refresh successfully before making changes.`
+                    error: result.reason?.status === 403
+                        ? result.reason.message
+                        : `Unable to load ${label}. ${result.reason?.message || 'The request failed.'} Refresh successfully before making changes.`
                 };
             }
         });

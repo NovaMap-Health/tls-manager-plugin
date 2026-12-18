@@ -15,6 +15,16 @@ import { getApiErrorMessage } from '../utils/apiErrorUtils.js'
 import { api } from './api.js'
 import { notificationService } from './notificationService.js'
 
+const VIEW_FORBIDDEN_MESSAGE = 'You do not have permission to view certificates. Ask your administrator to grant the "View TLS Certificates" permission.'
+
+// A 403 on a certificate list is shown inline by the page, so it throws without a toast
+// (the page loads three lists at once and would otherwise stack three identical toasts).
+function throwIfViewForbidden(error) {
+  if (error.response?.status === 403) {
+    throw new Error(VIEW_FORBIDDEN_MESSAGE)
+  }
+}
+
 // === INTERNAL STORE (remove when switching to real API) ===
 // Internal store to simulate API - starts empty
 let internalStore = {
@@ -114,6 +124,7 @@ export async function fetchSystemCertificates() {
     
     return certificates
   } catch (error) {
+    throwIfViewForbidden(error)
     const errorMessage = 'Failed to fetch system certificates from server'
     notificationService.showError(errorMessage)
     throw new Error(errorMessage)
@@ -285,6 +296,7 @@ export async function fetchTrustedCertificates() {
     
     return certificates
   } catch (error) {
+    throwIfViewForbidden(error)
     const errorMessage = 'Failed to fetch trusted certificates from server'
     notificationService.showError(errorMessage)
     throw new Error(errorMessage)
@@ -418,6 +430,7 @@ async function loadLocalCertificates(path, withKeys) {
       notificationService.showError(forbidden)
       throw new Error(forbidden)
     }
+    throwIfViewForbidden(error)
     const errorMessage = 'Failed to fetch local certificates from server'
     notificationService.showError(errorMessage)
     throw new Error(errorMessage)
