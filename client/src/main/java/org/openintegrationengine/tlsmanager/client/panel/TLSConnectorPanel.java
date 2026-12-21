@@ -933,7 +933,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             </html>""";
         clientCertLabel.setToolTipText(clientCertificateToolTip);
         clientCertButton.setToolTipText(clientCertificateToolTip);
-        clientCertText.setToolTipText(cipherSuitesToolTip);
+        clientCertText.setToolTipText(clientCertificateToolTip);
 
         final var serverCertificateToolTip = """
             <html>
@@ -941,7 +941,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             </html>""";
         serverCertificateLabel.setToolTipText(serverCertificateToolTip);
         serverCertificateButton.setToolTipText(serverCertificateToolTip);
-        serverCertificateText.setToolTipText(cipherSuitesToolTip);
+        serverCertificateText.setToolTipText(serverCertificateToolTip);
 
         final var clientAuthModeToolTip = """
             <html>
@@ -957,7 +957,6 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
 
         final var trustedClientCertsToolTip = """
             <html>
-            Determines which client certificates to trust.
             Determines which client certificates to trust.
             </html>""";
         trustedClientCertsLabel.setToolTipText(trustedClientCertsToolTip);
