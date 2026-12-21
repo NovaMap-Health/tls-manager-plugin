@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "start": "node server.prod.js",
-    "start:dev": "node server.js"
+    "start:dev": "node server.js",
+    "test": "node --test tests/aliasUtils.test.js"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

@@ -117,6 +117,7 @@ export default function EditAliasDialog({
               label="New Alias"
               value={newAlias}
               onChange={handleAliasChange}
+              slotProps={{ htmlInput: { onCompositionEnd: handleAliasChange, autoCapitalize: 'none' } }}
               error={Boolean(apiError)}
               helperText={apiError || aliasWarning || "Enter a unique alias for this certificate"}
               fullWidth

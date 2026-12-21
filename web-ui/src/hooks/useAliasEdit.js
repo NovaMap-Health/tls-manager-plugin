@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { fetchCertificates } from '../services/tlsService'
+import { lowercaseAliasInput } from '../utils/aliasUtils'
 
 export const useAliasEdit = (currentAlias, currentStore, currentCertificates = null) => {
   
@@ -52,9 +53,10 @@ export const useAliasEdit = (currentAlias, currentStore, currentCertificates = n
     }
   }
 
-  // Handle alias change
+  // Handle alias change. Also runs when an input method finishes composing: that event has no isComposing
+  // flag, so this pass lowercases the composed text.
   const handleAliasChange = (e) => {
-    const newValue = e.target.value
+    const newValue = lowercaseAliasInput(e.target, e.nativeEvent?.isComposing)
     setNewAlias(newValue)
     checkAliasExists(newValue)
   }
