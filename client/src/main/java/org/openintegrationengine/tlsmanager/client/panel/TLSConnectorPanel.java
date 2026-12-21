@@ -316,7 +316,12 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             hostnameValidationRadioNo.setSelected(true);
         }
 
-        clientCertText.setText(properties.getClientCertificateAlias());
+        clientCertText.setText(clientCertificateLabel(properties.getClientCertificateAlias()));
+    }
+
+    /** What the Client Certificate row shows for a connector's client certificate alias: the alias, or <None>. */
+    static String clientCertificateLabel(String alias) {
+        return alias == null || alias.isBlank() ? "<None>" : alias;
     }
 
     private void redrawServerModeState() {
@@ -742,6 +747,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             new SingleSelectDialog(
                 "Client Certificate Picker",
                 currentCertificateAlias,
+                true,
                 dataSupplier,
                 completionConsumer
             );
@@ -779,6 +785,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             new SingleSelectDialog(
                 "Server Certificate Picker",
                 currentCertificateAlias,
+                false,
                 dataSupplier,
                 completionConsumer
             );
