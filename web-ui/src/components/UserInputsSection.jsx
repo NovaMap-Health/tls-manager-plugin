@@ -53,6 +53,7 @@ const UserInputsSection = ({
                   label="Alias"
                   value={alias}
                   onChange={handleAliasChange}
+                  slotProps={{ htmlInput: { onCompositionEnd: handleAliasChange, autoCapitalize: 'none' } }}
                   error={Boolean(errors.alias)}
                   helperText={errors.alias || aliasWarning || " "}
                   fullWidth

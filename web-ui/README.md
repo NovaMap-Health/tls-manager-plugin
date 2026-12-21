@@ -20,6 +20,9 @@ npm run dev
 # Lint
 npm run lint
 
+# Unit tests
+npm test
+
 # Build static assets (output in ./tls-manager)
 npm run build
 
