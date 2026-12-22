@@ -14,7 +14,7 @@ public final class TLSPermissions {
     /** Lists certificates: aliases, trusted and system certificates. */
     public static final String VIEW_CERTIFICATES = "View TLS Certificates";
 
-    /** Changes the certificate stores, reveals local keys and exports the keystore, and fetches remote certificates. */
+    /** Changes the certificate stores, reveals local private keys, and fetches remote certificates. */
     public static final String MANAGE_CERTIFICATES = "Manage TLS Certificates";
 
     /** Opens connections and reads WSDLs from the engine's network, for developing connectors. */

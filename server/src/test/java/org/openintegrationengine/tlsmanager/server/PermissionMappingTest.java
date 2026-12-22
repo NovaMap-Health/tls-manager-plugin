@@ -40,7 +40,7 @@ class PermissionMappingTest {
             EXPECTED.put(op, TLSPermissions.VIEW_CERTIFICATES);
         }
         for (String op : new String[] {
-            "getTlsKeystore", "setTlsKeystore", "getLocalCertificatesWithKeys", "setLocalCertificates",
+            "getLocalCertificatesWithKeys", "setLocalCertificates",
             "setTrustedCertificates", "getRemoteCertificates"
         }) {
             EXPECTED.put(op, TLSPermissions.MANAGE_CERTIFICATES);

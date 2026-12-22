@@ -129,7 +129,7 @@ public class TLSServicePlugin implements ServicePlugin {
             new ExtensionPermission(
                 TLSPluginConstants.PLUGIN_POINTNAME,
                 TLSPermissions.MANAGE_CERTIFICATES,
-                "Changes the TLS Manager's certificate stores, reveals local private keys, exports the keystore, and fetches certificates from remote servers.",
+                "Changes the TLS Manager's certificate stores, reveals local private keys, and fetches certificates from remote servers.",
                 OperationUtil.getOperationNamesForPermission(TLSPermissions.MANAGE_CERTIFICATES, TLSServletInterface.class),
                 new String[]{ "settings_TLS Manager/doSave" }
             ),
