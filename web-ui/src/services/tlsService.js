@@ -321,9 +321,8 @@ export async function fetchCanManageCertificates() {
 }
 
 /**
- * The permission names in rbac's my-permissions body. The engine serializes the Set<String> with
- * XStream, under a root key: {"linked-hash-set":{"string":["a","b"]}}. One permission arrives as
- * {"string":"a"} and none as {"linked-hash-set":""}.
+ * The permission names in rbac's my-permissions body. XStream nests them under `set`, or under
+ * `linked-hash-set` for the admin's full list, and leaves `set` null when there are none.
  */
 export function permissionNames(data) {
   let value = data
