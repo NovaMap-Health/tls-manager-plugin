@@ -20,7 +20,7 @@ import org.openintegrationengine.tlsmanager.server.TLSServicePlugin;
 import org.openintegrationengine.tlsmanager.shared.models.ClientAuthMode;
 import org.openintegrationengine.tlsmanager.shared.models.WeirdIntermediaryContextContainer;
 import org.openintegrationengine.tlsmanager.shared.models.WeirdIntermediaryListenerContextContainer;
-import org.openintegrationengine.tlsmanager.shared.properties.TLSConnectorProperties;
+import org.openintegrationengine.tlsmanager.server.util.PluginPropertiesUtils;
 
 import javax.net.ssl.SSLSocketFactory;
 import java.util.Map;
@@ -84,7 +84,7 @@ public class TLSWebServiceConfiguration extends DefaultWebServiceConfiguration {
 
     @Override
     public void configureDispatcher(WebServiceDispatcher connector, WebServiceDispatcherProperties connectorProperties, Map<String, Object> requestContext) throws Exception {
-        if (listenerContainer == null) {
+        if (senderContainer == null) {
             super.configureDispatcher(connector, connectorProperties, requestContext);
             return;
         }
@@ -98,12 +98,7 @@ public class TLSWebServiceConfiguration extends DefaultWebServiceConfiguration {
     }
 
     private void configureSocketFactory(WebServiceReceiver connector) {
-        var tlsConnectorProperties = connector.getConnectorProperties().getPluginProperties()
-            .stream()
-            .filter(TLSConnectorProperties.class::isInstance)
-            .findFirst()
-            .map(TLSConnectorProperties.class::cast)
-            .orElse(null);
+        var tlsConnectorProperties = PluginPropertiesUtils.findTlsProperties(connector);
 
         if (tlsConnectorProperties != null && tlsConnectorProperties.isTlsManagerEnabled()) {
             listenerContainer = socketFactoryService.generateTLSContext(tlsConnectorProperties);
@@ -118,12 +113,7 @@ public class TLSWebServiceConfiguration extends DefaultWebServiceConfiguration {
     }
 
     private void configureSocketFactory(WebServiceDispatcher connector) {
-        var tlsConnectorProperties = connector.getConnectorProperties().getPluginProperties()
-            .stream()
-            .filter(TLSConnectorProperties.class::isInstance)
-            .findFirst()
-            .map(TLSConnectorProperties.class::cast)
-            .orElse(null);
+        var tlsConnectorProperties = PluginPropertiesUtils.findTlsProperties(connector);
 
         if (tlsConnectorProperties != null && tlsConnectorProperties.isTlsManagerEnabled()) {
             senderContainer = socketFactoryService.generateTLSContextSender(tlsConnectorProperties);

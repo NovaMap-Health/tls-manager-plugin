@@ -300,7 +300,8 @@ public final class CertificateService {
         };
 
         for (Channel channel : channels) {
-            ConnectorProperties connectorProperties = channel.getSourceConnector().getProperties();
+            Connector sourceConnector = channel.getSourceConnector();
+            ConnectorProperties connectorProperties = sourceConnector == null ? null : sourceConnector.getProperties();
 
             if (connectorProperties != null) {
                 Set<ConnectorPluginProperties> sourceProperties = connectorProperties.getPluginProperties();
@@ -318,16 +319,18 @@ public final class CertificateService {
             for (Connector destinationConnector : channel.getDestinationConnectors()) {
                 ConnectorProperties destinationConnectorProperties = destinationConnector.getProperties();
 
-                if (connectorProperties != null) {
+                if (destinationConnectorProperties != null) {
                     Set<ConnectorPluginProperties> destinationProperties = destinationConnectorProperties.getPluginProperties();
 
-                    TLSConnectorProperties tlsDestinationProperties = (TLSConnectorProperties) destinationProperties
-                        .stream()
-                        .filter(props -> props instanceof TLSConnectorProperties)
-                        .findFirst()
-                        .orElse(null);
+                    if (destinationProperties != null && !destinationProperties.isEmpty()) {
+                        TLSConnectorProperties tlsDestinationProperties = (TLSConnectorProperties) destinationProperties
+                            .stream()
+                            .filter(props -> props instanceof TLSConnectorProperties)
+                            .findFirst()
+                            .orElse(null);
 
-                    addIfInUse.accept(tlsDestinationProperties, channel.getName());
+                        addIfInUse.accept(tlsDestinationProperties, channel.getName());
+                    }
                 }
             }
         }

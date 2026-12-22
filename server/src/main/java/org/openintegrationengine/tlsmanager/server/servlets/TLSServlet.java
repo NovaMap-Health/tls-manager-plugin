@@ -13,7 +13,6 @@ import com.mirth.connect.connectors.http.HttpDispatcherProperties;
 import com.mirth.connect.connectors.tcp.TcpDispatcherProperties;
 import com.mirth.connect.connectors.ws.DefinitionServiceMap;
 import com.mirth.connect.connectors.ws.WebServiceDispatcherProperties;
-import com.mirth.connect.server.api.DontCheckAuthorized;
 import com.mirth.connect.server.api.MirthServlet;
 import lombok.extern.slf4j.Slf4j;
 import org.openintegrationengine.tlsmanager.server.CertificateService;
@@ -26,16 +25,8 @@ import org.openintegrationengine.tlsmanager.shared.models.TrustedCertificate;
 import org.openintegrationengine.tlsmanager.shared.servlet.TLSServletInterface;
 
 import javax.servlet.http.HttpServletRequest;
-import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Context;
-import javax.ws.rs.core.Response;
 import javax.ws.rs.core.SecurityContext;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
-import java.security.cert.CertificateException;
 import java.util.List;
 import java.util.Set;
 
@@ -75,38 +66,6 @@ public class TLSServlet extends MirthServlet implements TLSServletInterface {
     @Override
     public Set<String> getClientCertificates() {
         return certificateService.getLocalCertificateAliases();
-    }
-
-    @Override
-    public byte[] getKeystore() {
-        var keystore = certificateService.getExternalTrustStore();
-
-        try (var baos = new ByteArrayOutputStream()) {
-            keystore.store(baos, "changeit".toCharArray());
-            return baos.toByteArray();
-        } catch (IOException | NoSuchAlgorithmException | CertificateException | KeyStoreException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    @Override
-    @DontCheckAuthorized
-    public String setTruststore(InputStream inputStream, String password) {
-
-        if (!isUserAuthorized(false)) {
-            isUserAuthorized(true);
-            throw new WebApplicationException(Response.Status.FORBIDDEN);
-        }
-
-        byte[] trustStoreBytes;
-        try {
-            trustStoreBytes = inputStream.readAllBytes();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-
-        certificateService.storeExtraTrustStore(trustStoreBytes, password.toCharArray());
-        return "timmis";
     }
 
     @Override
