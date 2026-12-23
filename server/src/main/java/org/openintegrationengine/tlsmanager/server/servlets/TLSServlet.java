@@ -79,6 +79,11 @@ public class TLSServlet extends MirthServlet implements TLSServletInterface {
     }
 
     @Override
+    public List<TrustedCertificate> getLocalCertificatesWithKeys() {
+        return certificateService.getEncodedLocalCertificatesWithKeys();
+    }
+
+    @Override
     public void setLocalCertificates(List<LocalCertificate> localCertificates) {
         certificateService.setLocalCertificates(localCertificates);
     }
@@ -125,17 +130,6 @@ public class TLSServlet extends MirthServlet implements TLSServletInterface {
         } catch (Exception e) {
             throw new MirthApiException(e);
         }
-    }
-
-    @Override
-    public boolean isWsdlCached(
-        String channelId,
-        String channelName,
-        String wsdlUrl,
-        String username,
-        String password
-    ) {
-        return false;
     }
 
     @Override
