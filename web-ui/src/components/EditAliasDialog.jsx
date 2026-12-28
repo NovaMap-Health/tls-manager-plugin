@@ -60,8 +60,7 @@ export default function EditAliasDialog({
       const result = await updateCertificateAlias(
         certificate.store, 
         certificate.alias, 
-        newAlias,
-        currentCertificates
+        newAlias
       )
       if (result.success) {
         onSuccess?.(result.data)

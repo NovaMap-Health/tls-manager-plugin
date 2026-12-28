@@ -51,6 +51,7 @@ import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.Key;
 import java.security.KeyFactory;
@@ -60,6 +61,7 @@ import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
+import java.security.Signature;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
@@ -69,6 +71,7 @@ import java.security.cert.X509Certificate;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -82,6 +85,8 @@ import static org.openintegrationengine.tlsmanager.shared.TLSPluginConstants.PKC
 
 @Slf4j
 public final class CertificateService {
+
+    private static final String NO_TLS_SETTINGS = "This connector has no TLS settings, so there is no TLS connection to test.";
 
     @Getter
     private KeyStore systemTrustStore;
@@ -228,18 +233,27 @@ public final class CertificateService {
     }
 
     public List<TrustedCertificate> getEncodedSystemCertificates() {
-        return getEncodedCertificates(systemTrustStore, systemTrustStoreBackend.loadPassword());
+        return getEncodedCertificates(systemTrustStore, systemTrustStoreBackend.loadPassword(), false);
     }
 
+    /**
+     * Local certificates without their private keys. Use {@link #getEncodedLocalCertificatesWithKeys()}
+     * only where the caller has been granted to reveal keys.
+     */
     public List<TrustedCertificate> getEncodedLocalCertificates() {
-        return getEncodedCertificates(externalKeyStore, extraKeyStoreBackend.loadPassword());
+        return getEncodedCertificates(externalKeyStore, extraKeyStoreBackend.loadPassword(), false);
+    }
+
+    /** Local certificates including their PKCS#8 private keys. */
+    public List<TrustedCertificate> getEncodedLocalCertificatesWithKeys() {
+        return getEncodedCertificates(externalKeyStore, extraKeyStoreBackend.loadPassword(), true);
     }
 
     public List<TrustedCertificate> getEncodedTrustedCertificates() {
-        return getEncodedCertificates(externalTrustStore, extraTrustStoreBackend.loadPassword());
+        return getEncodedCertificates(externalTrustStore, extraTrustStoreBackend.loadPassword(), false);
     }
 
-    private List<TrustedCertificate> getEncodedCertificates(KeyStore keyStore, char[] password) {
+    private List<TrustedCertificate> getEncodedCertificates(KeyStore keyStore, char[] password, boolean includeKeys) {
         List<TrustedCertificate> certificates = new ArrayList<>();
 
         try {
@@ -251,9 +265,10 @@ public final class CertificateService {
                 if (keyStore.isKeyEntry(alias)) {
                     LocalCertificate certificate = new LocalCertificate(alias);
                     String encodedCertificate = encodeCertificateChain(keyStore.getCertificateChain(alias));
-                    String encodedKey = encodeKey(keyStore.getKey(alias, password));
                     certificate.setCertificate(encodedCertificate);
-                    certificate.setKey(encodedKey);
+                    if (includeKeys) {
+                        certificate.setKey(encodeKey(keyStore.getKey(alias, password)));
+                    }
                     certificate.setChannelsInUse(getChannelsInUse(alias));
                     certificates.add(certificate);
                 } else if (keyStore.isCertificateEntry(alias)) {
@@ -417,6 +432,25 @@ public final class CertificateService {
         }
     }
 
+    private static boolean keyMatchesCertificate(PrivateKey key, X509Certificate cert) {
+        try {
+            byte[] challenge = new byte[32];
+            new SecureRandom().nextBytes(challenge);
+
+            Signature signer = Signature.getInstance("SHA256withRSA");
+            signer.initSign(key);
+            signer.update(challenge);
+            byte[] signature = signer.sign();
+
+            Signature verifier = Signature.getInstance("SHA256withRSA");
+            verifier.initVerify(cert.getPublicKey());
+            verifier.update(challenge);
+            return verifier.verify(signature);
+        } catch (GeneralSecurityException e) {
+            return false;
+        }
+    }
+
     public void setLocalCertificates(List<LocalCertificate> localCertificates) {
         try {
             KeyStore ks = KeyStore.getInstance("PKCS12");
@@ -425,7 +459,12 @@ public final class CertificateService {
 
             for (LocalCertificate certificate : localCertificates) {
                 X509Certificate cert = decodeCertificate(certificate.getCertificate());
-                PrivateKey privateKey = decodeKey(certificate.getKey());
+                PrivateKey privateKey = resolvePrivateKey(certificate, cert, password);
+                if (!keyMatchesCertificate(privateKey, cert)) {
+                    throw remoteCertificateError(
+                        Response.Status.BAD_REQUEST,
+                        "The private key does not match the certificate for \"" + certificate.getAlias() + "\".");
+                }
                 ks.setKeyEntry(certificate.getAlias(), privateKey, password, new Certificate[]{cert});
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -433,9 +472,56 @@ public final class CertificateService {
             byte[] keystoreBytes = out.toByteArray();
             storeExtraKeyStore(keystoreBytes, password);
         } catch (CertificateException | InvalidKeySpecException | IOException | KeyStoreException |
-                 NoSuchAlgorithmException e) {
+                 NoSuchAlgorithmException | UnrecoverableKeyException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    /**
+     * The private key for one entry of a local-certificate write. An entry with a key uses that key.
+     * An entry without one keeps the key already stored under its alias, but only when its certificate
+     * has the same public key as the stored certificate; otherwise the key would not match the certificate.
+     * An entry under a new alias (a rename) takes the key of the stored entry whose certificate has the
+     * same public key. Anything else is refused, since there is no key to keep.
+     */
+    private PrivateKey resolvePrivateKey(LocalCertificate certificate, X509Certificate cert, char[] password)
+        throws CertificateException, NoSuchAlgorithmException, InvalidKeySpecException, IOException,
+        KeyStoreException, UnrecoverableKeyException {
+        if (certificate.getKey() != null && !certificate.getKey().isBlank()) {
+            return decodeKey(certificate.getKey());
+        }
+
+        String alias = certificate.getAlias();
+        if (alias != null && externalKeyStore.isKeyEntry(alias)) {
+            Certificate stored = externalKeyStore.getCertificate(alias);
+            if (!Arrays.equals(stored.getPublicKey().getEncoded(), cert.getPublicKey().getEncoded())) {
+                throw badRequest("The certificate for \"" + alias + "\" does not match its stored private key. "
+                    + "Supply the private key with it.");
+            }
+            return (PrivateKey) externalKeyStore.getKey(alias, password);
+        }
+
+        String storedAlias = aliasWithPublicKey(cert);
+        if (storedAlias != null) {
+            return (PrivateKey) externalKeyStore.getKey(storedAlias, password);
+        }
+        throw badRequest("Certificate \"" + alias + "\" has no private key. Supply the key, or use an alias "
+            + "that already has a key pair in the keystore.");
+    }
+
+    /** The alias of a stored key entry whose certificate has the same public key, or null if none does. */
+    private String aliasWithPublicKey(X509Certificate cert) throws KeyStoreException {
+        byte[] publicKey = cert.getPublicKey().getEncoded();
+        for (String storedAlias : Collections.list(externalKeyStore.aliases())) {
+            if (!externalKeyStore.isKeyEntry(storedAlias)) {
+                continue;
+            }
+            Certificate stored = externalKeyStore.getCertificate(storedAlias);
+            if (stored != null && Arrays.equals(stored.getPublicKey().getEncoded(), publicKey)) {
+                return storedAlias;
+            }
+        }
+        return null;
     }
 
     public List<TrustedCertificate> retrieveRemoteCertificates(String urlString) {
@@ -502,6 +588,15 @@ public final class CertificateService {
             }
         }
         return result;
+    }
+
+    private static WebApplicationException badRequest(String message) {
+        return new WebApplicationException(
+            Response.status(Response.Status.BAD_REQUEST)
+                .entity(message)
+                .type(MediaType.TEXT_PLAIN)
+                .build()
+        );
     }
 
     private static WebApplicationException remoteCertificateError(Response.Status status, String message) {
@@ -607,12 +702,8 @@ public final class CertificateService {
             .map(TLSConnectorProperties.class::cast)
             .findFirst();
 
-        if (oTlsPluginProperties.isEmpty()) {
-            log.debug("No TLS plugin properties found for testTcpConnection. Doing non-TLS test");
-            // TODO Actually do the test
-        }
-
-        var properties = oTlsPluginProperties.get();
+        // A plain (non-TLS) test is not implemented, so a connector without TLS settings is refused.
+        var properties = oTlsPluginProperties.orElseThrow(() -> remoteCertificateError(Response.Status.BAD_REQUEST, NO_TLS_SETTINGS));
 
         var socketFactoryService = TLSServicePlugin.getPluginInstance().getSocketFactoryService();
         var socketFactory = socketFactoryService.getConnectorSocketFactory(properties);
@@ -662,12 +753,8 @@ public final class CertificateService {
             .map(TLSConnectorProperties.class::cast)
             .findFirst();
 
-        if (oTlsPluginProperties.isEmpty()) {
-            log.debug("No TLS plugin properties found for testTcpConnection. Doing non-TLS test");
-            // TODO Actually do the test
-        }
-
-        var properties = oTlsPluginProperties.get();
+        // A plain (non-TLS) test is not implemented, so a connector without TLS settings is refused.
+        var properties = oTlsPluginProperties.orElseThrow(() -> remoteCertificateError(Response.Status.BAD_REQUEST, NO_TLS_SETTINGS));
 
         var socketFactoryService = TLSServicePlugin.getPluginInstance().getSocketFactoryService();
         var socketFactory = socketFactoryService.getConnectorSocketFactory(properties);
@@ -709,12 +796,8 @@ public final class CertificateService {
             .map(TLSConnectorProperties.class::cast)
             .findFirst();
 
-        if (oTlsPluginProperties.isEmpty()) {
-            log.debug("No TLS plugin properties found for testWsConnection. Doing non-TLS test");
-            // TODO Actually do the test
-        }
-
-        var properties = oTlsPluginProperties.get();
+        // A plain (non-TLS) test is not implemented, so a connector without TLS settings is refused.
+        var properties = oTlsPluginProperties.orElseThrow(() -> remoteCertificateError(Response.Status.BAD_REQUEST, NO_TLS_SETTINGS));
 
         var socketFactoryService = TLSServicePlugin.getPluginInstance().getSocketFactoryService();
         var socketFactory = socketFactoryService.getConnectorSocketFactory(properties);

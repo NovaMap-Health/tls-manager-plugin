@@ -131,7 +131,7 @@ const ImportTrustedCertificateDialog = forwardRef(function ImportTrustedCertific
       const result = await updateCertificates(targetStore, {
         alias,
         pemText,
-      }, currentCertificates)
+      })
       if (result.success) {
         onSuccess?.(result.data)
         onSubmit?.()

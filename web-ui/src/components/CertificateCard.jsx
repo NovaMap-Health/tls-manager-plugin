@@ -200,8 +200,8 @@ export default function CertificateCard({ certificate, onViewDetails, onEditAlia
           >
             Export
           </Button> */}
-          {/* Edit Alias button - only show for trusted and private stores */}
-          {(certificate.store === 'trusted' || certificate.store === 'private') && (
+          {/* Edit Alias button - only show for trusted and private stores, and when the page allows it */}
+          {(certificate.store === 'trusted' || certificate.store === 'private') && onEditAlias && (
             <Button
               variant="outlined"
               color="primary"
@@ -219,8 +219,8 @@ export default function CertificateCard({ certificate, onViewDetails, onEditAlia
               Edit Alias
             </Button>
           )}
-          {/* Remove button - only show for trusted and private stores */}
-          {(certificate.store === 'trusted' || certificate.store === 'private') && (
+          {/* Remove button - only show for trusted and private stores, and when the page allows it */}
+          {(certificate.store === 'trusted' || certificate.store === 'private') && onRemove && (
             <Button
               variant="outlined"
               color="error"
