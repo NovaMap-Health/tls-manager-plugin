@@ -147,7 +147,7 @@ export default function ImportCertificateChainDialogContent({
       const result = await updateCertificates('trusted', {
         alias,
         pemText,
-      }, currentCertificates)
+      })
       if (result.success) {
         setImportLoading(false)
         onSuccess?.(result.data)
