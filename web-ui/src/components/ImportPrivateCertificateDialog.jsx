@@ -134,7 +134,7 @@ const ImportPrivateCertificateDialog = forwardRef(function ImportPrivateCertific
         alias,
         pemText,
         privateKeyText,
-      }, currentCertificates)
+      })
       if (result.success) {
         onSuccess?.(result.data)
         onSubmit?.()
