@@ -83,6 +83,8 @@ import static org.openintegrationengine.tlsmanager.shared.TLSPluginConstants.PKC
 @Slf4j
 public final class CertificateService {
 
+    private static final String NO_TLS_SETTINGS = "This connector has no TLS settings, so there is no TLS connection to test.";
+
     @Getter
     private KeyStore systemTrustStore;
 
@@ -607,12 +609,8 @@ public final class CertificateService {
             .map(TLSConnectorProperties.class::cast)
             .findFirst();
 
-        if (oTlsPluginProperties.isEmpty()) {
-            log.debug("No TLS plugin properties found for testTcpConnection. Doing non-TLS test");
-            // TODO Actually do the test
-        }
-
-        var properties = oTlsPluginProperties.get();
+        // A plain (non-TLS) test is not implemented, so a connector without TLS settings is refused.
+        var properties = oTlsPluginProperties.orElseThrow(() -> remoteCertificateError(Response.Status.BAD_REQUEST, NO_TLS_SETTINGS));
 
         var socketFactoryService = TLSServicePlugin.getPluginInstance().getSocketFactoryService();
         var socketFactory = socketFactoryService.getConnectorSocketFactory(properties);
@@ -662,12 +660,8 @@ public final class CertificateService {
             .map(TLSConnectorProperties.class::cast)
             .findFirst();
 
-        if (oTlsPluginProperties.isEmpty()) {
-            log.debug("No TLS plugin properties found for testTcpConnection. Doing non-TLS test");
-            // TODO Actually do the test
-        }
-
-        var properties = oTlsPluginProperties.get();
+        // A plain (non-TLS) test is not implemented, so a connector without TLS settings is refused.
+        var properties = oTlsPluginProperties.orElseThrow(() -> remoteCertificateError(Response.Status.BAD_REQUEST, NO_TLS_SETTINGS));
 
         var socketFactoryService = TLSServicePlugin.getPluginInstance().getSocketFactoryService();
         var socketFactory = socketFactoryService.getConnectorSocketFactory(properties);
@@ -709,12 +703,8 @@ public final class CertificateService {
             .map(TLSConnectorProperties.class::cast)
             .findFirst();
 
-        if (oTlsPluginProperties.isEmpty()) {
-            log.debug("No TLS plugin properties found for testWsConnection. Doing non-TLS test");
-            // TODO Actually do the test
-        }
-
-        var properties = oTlsPluginProperties.get();
+        // A plain (non-TLS) test is not implemented, so a connector without TLS settings is refused.
+        var properties = oTlsPluginProperties.orElseThrow(() -> remoteCertificateError(Response.Status.BAD_REQUEST, NO_TLS_SETTINGS));
 
         var socketFactoryService = TLSServicePlugin.getPluginInstance().getSocketFactoryService();
         var socketFactory = socketFactoryService.getConnectorSocketFactory(properties);
