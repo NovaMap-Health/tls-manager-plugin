@@ -51,6 +51,7 @@ import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.Key;
 import java.security.KeyFactory;
@@ -60,6 +61,7 @@ import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
+import java.security.Signature;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
@@ -419,6 +421,25 @@ public final class CertificateService {
         }
     }
 
+    private static boolean keyMatchesCertificate(PrivateKey key, X509Certificate cert) {
+        try {
+            byte[] challenge = new byte[32];
+            new SecureRandom().nextBytes(challenge);
+
+            Signature signer = Signature.getInstance("SHA256withRSA");
+            signer.initSign(key);
+            signer.update(challenge);
+            byte[] signature = signer.sign();
+
+            Signature verifier = Signature.getInstance("SHA256withRSA");
+            verifier.initVerify(cert.getPublicKey());
+            verifier.update(challenge);
+            return verifier.verify(signature);
+        } catch (GeneralSecurityException e) {
+            return false;
+        }
+    }
+
     public void setLocalCertificates(List<LocalCertificate> localCertificates) {
         try {
             KeyStore ks = KeyStore.getInstance("PKCS12");
@@ -428,6 +449,11 @@ public final class CertificateService {
             for (LocalCertificate certificate : localCertificates) {
                 X509Certificate cert = decodeCertificate(certificate.getCertificate());
                 PrivateKey privateKey = decodeKey(certificate.getKey());
+                if (!keyMatchesCertificate(privateKey, cert)) {
+                    throw remoteCertificateError(
+                        Response.Status.BAD_REQUEST,
+                        "The private key does not match the certificate for \"" + certificate.getAlias() + "\".");
+                }
                 ks.setKeyEntry(certificate.getAlias(), privateKey, password, new Certificate[]{cert});
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
