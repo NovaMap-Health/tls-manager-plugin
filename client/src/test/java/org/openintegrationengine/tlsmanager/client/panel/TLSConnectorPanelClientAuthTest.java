@@ -9,6 +9,9 @@ import com.mirth.connect.client.ui.PlatformUI;
 import com.mirth.connect.client.ui.components.MirthRadioButton;
 import com.mirth.connect.client.ui.panels.connectors.ConnectorPanel;
 import com.mirth.connect.client.ui.panels.connectors.ConnectorSettingsPanel;
+import com.mirth.connect.connectors.tcp.TcpListener;
+import com.mirth.connect.connectors.tcp.TcpSender;
+import com.mirth.connect.model.Connector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -118,24 +121,9 @@ class TLSConnectorPanelClientAuthTest {
     void tcpModeRadiosDecideTheRowsAndSavingAPickerInClientModeKeepsTrustedClientCertificatesOff(
         Class<? extends ConnectorSettingsPanel> type, ClientAuthMode clientAuth, boolean trustedClientCertsInServerMode) throws Exception {
 
-        // A MirthRadioButton keeps PlatformUI.MIRTH_FRAME from when it is built and marks the channel changed
-        // through it when clicked, so the frame has to be in place before the radios are built.
-        PlatformUI.MIRTH_FRAME = mock(Frame.class);
-        MirthRadioButton server = new MirthRadioButton();
-        MirthRadioButton client = new MirthRadioButton();
-        ButtonGroup mode = new ButtonGroup();
-        mode.add(server);
-        mode.add(client);
-        server.setSelected(true);
-
-        ConnectorSettingsPanel settings = mock(type);
-        type.getField("modeServerRadio").set(settings, server);
-        type.getField("modeClientRadio").set(settings, client);
-        // A TCP Sender's panel also looks for its Test Connection button among these; there is none here.
-        when(settings.getComponents()).thenReturn(new Component[0]);
-        ConnectorPanel connectorPanel = mock(ConnectorPanel.class);
-        when(connectorPanel.getConnectorSettingsPanel()).thenReturn(settings);
-        panel.setConnectorPanel(connectorPanel);
+        ConnectorSettingsPanel settings = showConnector(type);
+        MirthRadioButton server = (MirthRadioButton) type.getField("modeServerRadio").get(settings);
+        MirthRadioButton client = (MirthRadioButton) type.getField("modeClientRadio").get(settings);
 
         TLSConnectorProperties properties = (TLSConnectorProperties) get("properties");
         properties.setTlsManagerEnabled(true);
@@ -161,6 +149,63 @@ class TLSConnectorPanelClientAuthTest {
 
         server.doClick();
         assertRows(true, trustedClientCertsInServerMode, "after switching back to Server mode");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // connector settings panel, client authentication, Trusted Client Certificates enabled
+        "com.mirth.connect.connectors.http.HttpListener,     REQUIRED, true",
+        "com.mirth.connect.connectors.http.HttpListener,     NONE,     false",
+        "com.mirth.connect.connectors.ws.WebServiceListener, REQUIRED, true",
+        "com.mirth.connect.connectors.ws.WebServiceListener, NONE,     false",
+        "com.mirth.connect.connectors.tcp.TcpListener,       REQUIRED, true",
+        "com.mirth.connect.connectors.tcp.TcpSender,         REQUIRED, true"
+    })
+    void loadingAServerModeConnectorIntoANewPanelEnablesItsServerRows(
+        Class<? extends ConnectorSettingsPanel> type, ClientAuthMode clientAuth, boolean trustedClientCerts) throws Exception {
+
+        showConnector(type);
+        TLSConnectorProperties properties = new TLSConnectorProperties();
+        properties.setTlsManagerEnabled(true);
+        properties.setClientAuthMode(clientAuth);
+        properties.setTrustSystemTruststore(true);
+
+        // Start every row in the state it must not end up in, so each check shows the panel set it.
+        for (String row : TRUSTED_CLIENT_CERTS_ROW) {
+            ((JComponent) get(row)).setEnabled(!trustedClientCerts);
+        }
+        ((JComponent) get("serverCertificateButton")).setEnabled(false);
+        ((JComponent) get("clientCertButton")).setEnabled(true);
+
+        panel.setProperties(null, properties, Connector.Mode.SOURCE, null);
+
+        assertRows(true, trustedClientCerts, "after setProperties()");
+        assertEquals("Trusting System Truststore", ((JLabel) get("trustedClientCertsText")).getText());
+    }
+
+    /** Puts the TLS panel next to a connector's settings; a TCP connector's Mode radios start on Server. */
+    private ConnectorSettingsPanel showConnector(Class<? extends ConnectorSettingsPanel> type) throws Exception {
+        // A MirthRadioButton keeps PlatformUI.MIRTH_FRAME from when it is built and marks the channel changed
+        // through it when clicked, so the frame has to be in place before the radios are built.
+        PlatformUI.MIRTH_FRAME = mock(Frame.class);
+        ConnectorSettingsPanel settings = mock(type);
+        if (type == TcpListener.class || type == TcpSender.class) {
+            MirthRadioButton server = new MirthRadioButton();
+            MirthRadioButton client = new MirthRadioButton();
+            ButtonGroup mode = new ButtonGroup();
+            mode.add(server);
+            mode.add(client);
+            server.setSelected(true);
+            type.getField("modeServerRadio").set(settings, server);
+            type.getField("modeClientRadio").set(settings, client);
+        }
+        // A TCP Sender's panel also looks for its Test Connection button among these; there is none here.
+        when(settings.getComponents()).thenReturn(new Component[0]);
+
+        ConnectorPanel connectorPanel = mock(ConnectorPanel.class);
+        when(connectorPanel.getConnectorSettingsPanel()).thenReturn(settings);
+        panel.setConnectorPanel(connectorPanel);
+        return settings;
     }
 
     /** The Server-only and Client-only rows follow the mode; Trusted Client Certificates also needs client authentication. */
