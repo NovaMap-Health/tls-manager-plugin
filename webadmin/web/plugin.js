@@ -21782,6 +21782,23 @@ async function removeCertificate(store, alias, current) {
   return { success: true };
 }
 
+// web/aliasUtils.js
+function toStoredAlias(alias) {
+  return (alias ?? "").toLowerCase();
+}
+function lowercaseAliasInput(input, isComposing = false) {
+  const { value, selectionStart, selectionEnd } = input;
+  const lower = toStoredAlias(value);
+  if (isComposing || lower === value) {
+    return value;
+  }
+  input.value = lower;
+  if (selectionStart !== null) {
+    input.setSelectionRange(toStoredAlias(value.slice(0, selectionStart)).length, toStoredAlias(value.slice(0, selectionEnd)).length);
+  }
+  return lower;
+}
+
 // web/plugin.jsx
 var React = platform.React;
 var FQCN = "org.openintegrationengine.tlsmanager.shared.properties.TLSConnectorProperties";
@@ -21972,6 +21989,12 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
     ]
   });
 }
+function lowercaseAsTyped(input) {
+  input.setAttribute("autocapitalize", "none");
+  input.addEventListener("input", (e) => lowercaseAliasInput(input, e.isComposing));
+  input.addEventListener("compositionend", () => lowercaseAliasInput(input));
+  return input;
+}
 function openCertPicker({ title, aliases, current, onApply, required = false }) {
   let chosen = current || "";
   const name = "tlscertpick-" + Math.random().toString(36).slice(2);
@@ -22089,7 +22112,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
   });
   let addRow = null;
   if (extMissing) {
-    const addInput = textInput("", { placeholder: "Certificate alias", style: { flex: "1" } });
+    const addInput = lowercaseAsTyped(textInput("", { placeholder: "Certificate alias", style: { flex: "1" } }));
     const add2 = () => {
       const v = addInput.value.trim();
       if (v) {
@@ -22164,6 +22187,14 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
   const commit = () => {
     if (getEntry() !== props) setEntry(props);
     onChange();
+  };
+  const lowercaseTypedAlias = (e) => {
+    if (e.target.dataset.fkey !== "clientCertificateAlias" || e.target.type !== "text") return;
+    const alias = props.clientCertificateAlias;
+    if (!alias || alias === toStoredAlias(alias)) return;
+    props.clientCertificateAlias = toStoredAlias(alias);
+    e.target.value = props.clientCertificateAlias;
+    commit();
   };
   const [data, setData] = React.useState({
     localAliases: null,
@@ -22426,7 +22457,7 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
       ] : []
     ];
   }
-  return /* @__PURE__ */ React.createElement("div", { ref: formRef }, /* @__PURE__ */ React.createElement(ConnectorForm, { properties: props, fields: fieldDefs(), onChange: commit }));
+  return /* @__PURE__ */ React.createElement("div", { ref: formRef, onBlur: lowercaseTypedAlias }, /* @__PURE__ */ React.createElement(ConnectorForm, { properties: props, fields: fieldDefs(), onChange: commit }));
 }
 var tlsPanel = {
   id: "tls-manager",
@@ -22821,7 +22852,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
     const next = await promptDialog("Edit Alias", "Certificate alias", cert.alias);
     if (next == null) return;
     if (!writableStore(cert.store, state)) return;
-    const trimmed = next.trim();
+    const trimmed = toStoredAlias(next.trim());
     if (!trimmed || trimmed === cert.alias) return;
     const lower = trimmed.toLowerCase();
     const collides = (storesRef.current[cert.store] || []).some((c) => (c.alias || "").toLowerCase() === lower && (c.alias || "").toLowerCase() !== cert.alias.toLowerCase());
@@ -22856,7 +22887,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
   }
   function openImportFile(store) {
     if (!writableStore(store)) return;
-    const aliasInput = textInput("", { placeholder: "Alias", style: { width: "240px" } });
+    const aliasInput = lowercaseAsTyped(textInput("", { placeholder: "Alias", style: { width: "240px" } }));
     const pemArea = h("textarea", { rows: 6, placeholder: "-----BEGIN CERTIFICATE-----", style: { width: "100%", fontFamily: "var(--font-mono)", fontSize: "12px" } });
     const keyArea = store === "private" ? h("textarea", { rows: 5, placeholder: "-----BEGIN PRIVATE KEY-----", style: { width: "100%", fontFamily: "var(--font-mono)", fontSize: "12px" } }) : null;
     const verifyOut = h("div", { style: { marginTop: "2px" } });
@@ -22871,7 +22902,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
       if (!pem || !isValidPemCertificate(pem)) return;
       let suggested = null;
       try {
-        suggested = getSuggestedAlias(await parseCertificate(pem));
+        suggested = toStoredAlias(getSuggestedAlias(await parseCertificate(pem)));
       } catch {
       }
       if (!mountedRef.current || !aliasInput.isConnected || request !== aliasRevision || pemArea.value.trim() !== pem || aliasInput.value.trim() !== typed) return;
@@ -22958,7 +22989,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
   function openImportUrl() {
     if (!writableStore("trusted")) return;
     const urlInput = textInput("https://", { style: { flex: "1" } });
-    const aliasInput = textInput("", { placeholder: "Alias", style: { width: "240px" } });
+    const aliasInput = lowercaseAsTyped(textInput("", { placeholder: "Alias", style: { width: "240px" } }));
     const heading = h("div", { style: { fontWeight: "600", fontSize: "13px", display: "none" } }, "Select a certificate to import");
     const listWrap = h("div", { style: { flexDirection: "column", gap: "6px", maxHeight: "260px", overflow: "auto", display: "none" } });
     const verifyOut = h("div", { style: { marginTop: "2px" } });
@@ -22970,7 +23001,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
     const rows = [];
     const choose = (c) => {
       chosen = c;
-      if (c.alias) aliasInput.value = c.alias;
+      if (c.alias) aliasInput.value = toStoredAlias(c.alias);
       verifyInto(verifyOut, toCertPem(c.certificate), null);
     };
     const fetchBtn = h("button.btn.btn-sm", { type: "button" }, "Fetch");
@@ -23094,7 +23125,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
   }
   function openImportChain() {
     if (!writableStore("trusted")) return;
-    const aliasInput = textInput("", { placeholder: "Alias", style: { width: "240px" } });
+    const aliasInput = lowercaseAsTyped(textInput("", { placeholder: "Alias", style: { width: "240px" } }));
     const pemArea = h("textarea", { rows: 6, placeholder: "-----BEGIN CERTIFICATE-----\n\u2026\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\n\u2026", style: { width: "100%", fontFamily: "var(--font-mono)", fontSize: "12px" } });
     const foundMsg = h("div.hint", { style: { display: "none" } });
     const listWrap = h("div", { style: { flexDirection: "column", gap: "6px", maxHeight: "220px", overflow: "auto", display: "none" } });
@@ -23106,7 +23137,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
     const pickCert = h("button.btn.btn-sm", { type: "button" }, "Choose file\u2026");
     const choose = (c) => {
       chosen = c;
-      if (c.alias) aliasInput.value = c.alias;
+      if (c.alias) aliasInput.value = toStoredAlias(c.alias);
       verifyInto(verifyOut, c.certificate, null);
     };
     async function reparse() {

@@ -47,6 +47,7 @@ import {
 } from './tlsService.js';
 import { isValidPemCertificate, isValidPemPrivateKey, parseCertificateChainFromPem, base64ToPem, base64ToPrivateKeyPem, parseCertificate, getSuggestedAlias } from './certificateUtils.js';
 import { verifyCertificate } from './verificationUtils.js';
+import { lowercaseAliasInput, toStoredAlias } from './aliasUtils.js';
 
 const FQCN = 'org.openintegrationengine.tlsmanager.shared.properties.TLSConnectorProperties';
 // The TLS Manager servlet uses @Path("/tlsmanager") — NOT the usual
@@ -239,6 +240,14 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
     });
 }
 
+/* Lowercase an alias field as it is typed in, and once an input method finishes composing (see aliasUtils.js). */
+function lowercaseAsTyped(input) {
+    input.setAttribute('autocapitalize', 'none');
+    input.addEventListener('input', (e) => lowercaseAliasInput(input, e.isComposing));
+    input.addEventListener('compositionend', () => lowercaseAliasInput(input));
+    return input;
+}
+
 /* Single-select certificate picker. Server identity requires a local certificate;
  * optional client identity retains its explicit clearing option. */
 function openCertPicker({ title, aliases, current, onApply, required = false }) {
@@ -334,7 +343,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
     /* Manual entry when the engine plugin can't enumerate the truststore. */
     let addRow = null;
     if (extMissing) {
-        const addInput = textInput('', { placeholder: 'Certificate alias', style: { flex: '1' } });
+        const addInput = lowercaseAsTyped(textInput('', { placeholder: 'Certificate alias', style: { flex: '1' } }));
         const add = () => {
             const v = addInput.value.trim();
             if (v) { sel.add(v); addInput.value = ''; build(); }
@@ -399,6 +408,18 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
     const commit = () => {
         if (getEntry() !== props) setEntry(props);
         onChange();
+    };
+
+    /* Lowercase a client certificate alias typed by hand once the user leaves the field. ConnectorForm owns that
+     * input, and changing its text while typing moves the caret and breaks input methods. Write the field directly:
+     * repainting the form here replaces its buttons, and the click that left the field is lost. */
+    const lowercaseTypedAlias = (e) => {
+        if (e.target.dataset.fkey !== 'clientCertificateAlias' || e.target.type !== 'text') return;
+        const alias = props.clientCertificateAlias;
+        if (!alias || alias === toStoredAlias(alias)) return;
+        props.clientCertificateAlias = toStoredAlias(alias);
+        e.target.value = props.clientCertificateAlias;
+        commit();
     };
 
     /* Option sources: keystore/truststore aliases from the plugin servlet,
@@ -636,7 +657,7 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
         ];
     }
 
-    return <div ref={formRef}><ConnectorForm properties={props} fields={fieldDefs()} onChange={commit} /></div>;
+    return <div ref={formRef} onBlur={lowercaseTypedAlias}><ConnectorForm properties={props} fields={fieldDefs()} onChange={commit} /></div>;
 }
 
 const tlsPanel = {
@@ -1077,7 +1098,7 @@ function TlsManagerPanel() {
         const next = await promptDialog('Edit Alias', 'Certificate alias', cert.alias);
         if (next == null) return;
         if (!writableStore(cert.store, state)) return;
-        const trimmed = next.trim();
+        const trimmed = toStoredAlias(next.trim());
         if (!trimmed || trimmed === cert.alias) return;
         // Match the bundled WebUI (useAliasEdit): a case-insensitive collision with a
         // DIFFERENT entry in the same store prompts before replacing it (Java keystore
@@ -1122,7 +1143,7 @@ function TlsManagerPanel() {
 
     function openImportFile(store) {
         if (!writableStore(store)) return;
-        const aliasInput = textInput('', { placeholder: 'Alias', style: { width: '240px' } });
+        const aliasInput = lowercaseAsTyped(textInput('', { placeholder: 'Alias', style: { width: '240px' } }));
         const pemArea = h('textarea', { rows: 6, placeholder: '-----BEGIN CERTIFICATE-----', style: { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' } });
         const keyArea = store === 'private' ? h('textarea', { rows: 5, placeholder: '-----BEGIN PRIVATE KEY-----', style: { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' } }) : null;
         const verifyOut = h('div', { style: { marginTop: '2px' } });
@@ -1138,7 +1159,7 @@ function TlsManagerPanel() {
             const pem = pemArea.value.trim();
             if (!pem || !isValidPemCertificate(pem)) return;
             let suggested = null;
-            try { suggested = getSuggestedAlias(await parseCertificate(pem)); } catch { /* ignore parse errors */ }
+            try { suggested = toStoredAlias(getSuggestedAlias(await parseCertificate(pem))); } catch { /* ignore parse errors */ }
             if (!mountedRef.current || !aliasInput.isConnected || request !== aliasRevision || pemArea.value.trim() !== pem || aliasInput.value.trim() !== typed) return;
             if (suggested) { aliasInput.value = suggested; autoAlias = suggested; }
         }
@@ -1182,7 +1203,7 @@ function TlsManagerPanel() {
     function openImportUrl() {
         if (!writableStore('trusted')) return;
         const urlInput = textInput('https://', { style: { flex: '1' } });
-        const aliasInput = textInput('', { placeholder: 'Alias', style: { width: '240px' } });
+        const aliasInput = lowercaseAsTyped(textInput('', { placeholder: 'Alias', style: { width: '240px' } }));
         const heading = h('div', { style: { fontWeight: '600', fontSize: '13px', display: 'none' } }, 'Select a certificate to import');
         const listWrap = h('div', { style: { flexDirection: 'column', gap: '6px', maxHeight: '260px', overflow: 'auto', display: 'none' } });
         const verifyOut = h('div', { style: { marginTop: '2px' } });
@@ -1192,7 +1213,7 @@ function TlsManagerPanel() {
         let pending = false;
         let closed = false;
         const rows = [];
-        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = c.alias; verifyInto(verifyOut, toCertPem(c.certificate), null); };
+        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = toStoredAlias(c.alias); verifyInto(verifyOut, toCertPem(c.certificate), null); };
         const fetchBtn = h('button.btn.btn-sm', { type: 'button' }, 'Fetch');
         function invalidateSelection() {
             ++requestRevision;
@@ -1286,7 +1307,7 @@ function TlsManagerPanel() {
      * whole bundle). Verification of the selection is shown live and gates import. */
     function openImportChain() {
         if (!writableStore('trusted')) return;
-        const aliasInput = textInput('', { placeholder: 'Alias', style: { width: '240px' } });
+        const aliasInput = lowercaseAsTyped(textInput('', { placeholder: 'Alias', style: { width: '240px' } }));
         const pemArea = h('textarea', { rows: 6, placeholder: '-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\n…', style: { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' } });
         const foundMsg = h('div.hint', { style: { display: 'none' } });
         const listWrap = h('div', { style: { flexDirection: 'column', gap: '6px', maxHeight: '220px', overflow: 'auto', display: 'none' } });
@@ -1297,7 +1318,7 @@ function TlsManagerPanel() {
         const rows = [];
 
         const pickCert = h('button.btn.btn-sm', { type: 'button' }, 'Choose file…');
-        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = c.alias; verifyInto(verifyOut, c.certificate, null); };
+        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = toStoredAlias(c.alias); verifyInto(verifyOut, c.certificate, null); };
         async function reparse() {
             const request = ++parseRevision;
             const text = pemArea.value.trim();
