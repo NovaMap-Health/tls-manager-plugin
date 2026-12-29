@@ -21900,11 +21900,25 @@ var pickRow = (control, label) => h(
   control,
   h("span", label)
 );
+function selectionCheck(isValid, message) {
+  const error = h("div.hint", { role: "alert", hidden: true }, message);
+  return {
+    error,
+    clearWhenValid: () => {
+      if (isValid()) error.hidden = true;
+    },
+    allowsOk: () => {
+      error.hidden = isValid();
+      return error.hidden;
+    }
+  };
+}
 function openMultiPicker({ title, options, selected, useServerDefault, onApply }) {
   const known = new Set(options);
   const sel = new Set(selected);
   const unknown = [...sel].filter((s) => !known.has(s));
   let useDefault = !!useServerDefault;
+  const check = selectionCheck(() => useDefault || sel.size > 0, "Select at least one option before clicking OK.");
   const filterInput = textInput("", { placeholder: "Filter\u2026", style: { flex: "1" } });
   const listWrap = h("div", { style: { maxHeight: "320px", overflow: "auto", border: "1px solid var(--line)", borderRadius: "4px", marginTop: "8px" } });
   const unknownWrap = h("div");
@@ -21941,6 +21955,7 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
         wrap.appendChild(pickRow(box, opt));
       }
     }
+    check.clearWhenValid();
   }
   build();
   filterInput.addEventListener("input", build);
@@ -21961,7 +21976,7 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
     size: "wide",
     body: h(
       "div",
-      { style: { minWidth: "480px" } },
+      { style: { minWidth: "480px" }, onChange: check.clearWhenValid },
       h(
         "div",
         { style: { display: "flex", alignItems: "center", gap: "10px" } },
@@ -21977,14 +21992,18 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
         { style: { marginTop: "10px" } },
         h("div.text-text-faint", { style: { fontWeight: "600", marginBottom: "4px" } }, "Unknown Options"),
         unknownWrap
-      ) : null
+      ) : null,
+      check.error
     ),
     buttons: [
       { label: "Cancel" },
       {
         label: "OK",
         primary: true,
-        onClick: () => onApply({ useServerDefault: useDefault, selected: [...sel] })
+        onClick: () => {
+          if (!check.allowsOk()) return false;
+          onApply({ useServerDefault: useDefault, selected: [...sel] });
+        }
       }
     ]
   });
@@ -22073,6 +22092,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
   const sel = new Set(selected);
   let trustSystem = !!trustSystemTruststore;
   const rowAliases = () => [.../* @__PURE__ */ new Set([...aliases, ...sel])];
+  const check = selectionCheck(() => trustSystem || sel.size > 0, `Select ${JVM_TRUSTSTORE} or at least one certificate before clicking OK.`);
   const filterInput = textInput("", { placeholder: "Filter\u2026", style: { flex: "1" } });
   const listWrap = h("div", { style: { maxHeight: "320px", overflow: "auto", border: "1px solid var(--line)", borderRadius: "4px", marginTop: "8px" } });
   function build() {
@@ -22094,6 +22114,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
       });
       listWrap.appendChild(pickRow(box, a));
     }
+    check.clearWhenValid();
   }
   build();
   filterInput.addEventListener("input", build);
@@ -22142,7 +22163,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
     size: "wide",
     body: h(
       "div",
-      { style: { minWidth: "480px" } },
+      { style: { minWidth: "480px" }, onChange: check.clearWhenValid },
       h(
         "div",
         { style: { display: "flex", alignItems: "center", gap: "10px" } },
@@ -22153,11 +22174,19 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
         deselectAll
       ),
       listWrap,
-      addRow
+      addRow,
+      check.error
     ),
     buttons: [
       { label: "Cancel" },
-      { label: "OK", primary: true, onClick: () => onApply({ trustSystemTruststore: trustSystem, selected: [...sel] }) }
+      {
+        label: "OK",
+        primary: true,
+        onClick: () => {
+          if (!check.allowsOk()) return false;
+          onApply({ trustSystemTruststore: trustSystem, selected: [...sel] });
+        }
+      }
     ]
   });
 }

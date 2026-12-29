@@ -174,6 +174,17 @@ const pickRow = (control, label) =>
     h('label.check', { style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 10px', cursor: 'pointer' } },
         control, h('span', label));
 
+/* OK is refused while nothing is ticked, as in the Swing pickers. The host's modal cannot disable a button, so the
+ * picker stays open and shows `message` until something is ticked. */
+function selectionCheck(isValid, message) {
+    const error = h('div.hint', { role: 'alert', hidden: true }, message);
+    return {
+        error,
+        clearWhenValid: () => { if (isValid()) error.hidden = true; },
+        allowsOk: () => { error.hidden = isValid(); return error.hidden; }
+    };
+}
+
 /* Multi-select picker (Protocols / Ciphers). `serverDefault` adds the
  * "[Server default]" row; checking it clears the individual selections (and vice
  * versa), matching Swing. onApply({ useServerDefault, selected }). */
@@ -182,6 +193,7 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
     const sel = new Set(selected);
     const unknown = [...sel].filter((s) => !known.has(s));
     let useDefault = !!useServerDefault;
+    const check = selectionCheck(() => useDefault || sel.size > 0, 'Select at least one option before clicking OK.');
 
     const filterInput = textInput('', { placeholder: 'Filter…', style: { flex: '1' } });
     const listWrap = h('div', { style: { maxHeight: '320px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', marginTop: '8px' } });
@@ -213,6 +225,7 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
                 wrap.appendChild(pickRow(box, opt));
             }
         }
+        check.clearWhenValid();
     }
     build();
     filterInput.addEventListener('input', build);
@@ -223,18 +236,22 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
 
     modal({
         title, size: 'wide',
-        body: h('div', { style: { minWidth: '480px' } },
+        body: h('div', { style: { minWidth: '480px' }, onChange: check.clearWhenValid },
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
                 h('label', 'Filter:'), filterInput, selectAll, h('span.text-text-faint', '|'), deselectAll),
             listWrap,
             unknown.length ? h('div', { style: { marginTop: '10px' } },
                 h('div.text-text-faint', { style: { fontWeight: '600', marginBottom: '4px' } }, 'Unknown Options'),
-                unknownWrap) : null),
+                unknownWrap) : null,
+            check.error),
         buttons: [
             { label: 'Cancel' },
             {
                 label: 'OK', primary: true,
-                onClick: () => onApply({ useServerDefault: useDefault, selected: [...sel] })
+                onClick: () => {
+                    if (!check.allowsOk()) return false;
+                    onApply({ useServerDefault: useDefault, selected: [...sel] });
+                }
             }
         ]
     });
@@ -314,6 +331,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
     const sel = new Set(selected);
     let trustSystem = !!trustSystemTruststore;
     const rowAliases = () => [...new Set([...aliases, ...sel])];
+    const check = selectionCheck(() => trustSystem || sel.size > 0, `Select ${JVM_TRUSTSTORE} or at least one certificate before clicking OK.`);
 
     const filterInput = textInput('', { placeholder: 'Filter…', style: { flex: '1' } });
     const listWrap = h('div', { style: { maxHeight: '320px', overflow: 'auto', border: '1px solid var(--line)', borderRadius: '4px', marginTop: '8px' } });
@@ -332,6 +350,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
             box.addEventListener('change', () => { if (box.checked) sel.add(a); else sel.delete(a); });
             listWrap.appendChild(pickRow(box, a));
         }
+        check.clearWhenValid();
     }
     build();
     filterInput.addEventListener('input', build);
@@ -357,14 +376,21 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
 
     modal({
         title, size: 'wide',
-        body: h('div', { style: { minWidth: '480px' } },
+        body: h('div', { style: { minWidth: '480px' }, onChange: check.clearWhenValid },
             h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
                 h('label', 'Filter:'), filterInput, selectAll, h('span.text-text-faint', '|'), deselectAll),
             listWrap,
-            addRow),
+            addRow,
+            check.error),
         buttons: [
             { label: 'Cancel' },
-            { label: 'OK', primary: true, onClick: () => onApply({ trustSystemTruststore: trustSystem, selected: [...sel] }) }
+            {
+                label: 'OK', primary: true,
+                onClick: () => {
+                    if (!check.allowsOk()) return false;
+                    onApply({ trustSystemTruststore: trustSystem, selected: [...sel] });
+                }
+            }
         ]
     });
 }

@@ -569,6 +569,70 @@ try {
         });
     }
 
+    for (const [index, title, usedKey, defaultKey, option] of [
+        [0, 'Protocols', 'usedProtocols', 'isUseServerDefaultProtocols', 'TLSv1.3'],
+        [1, 'Ciphers', 'usedCiphers', 'isUseServerDefaultCiphers', 'TLS_AES_128_GCM_SHA256']
+    ]) {
+        await check(`${title} picker refuses OK with nothing ticked`, 'unknown=1', {}, async page => {
+            await expect(page.locator('#tls input[data-fkey="clientCertificateAlias"]')).toBeVisible();
+            const before = await properties(page);
+            assert.ok(defaultKey in before, 'The server default flag is part of the properties');
+            await page.locator('#tls').getByRole('button', { name: 'Edit…', exact: true }).nth(index).click();
+            const dialog = page.getByRole('dialog');
+            const ok = dialog.getByRole('button', { name: 'OK', exact: true });
+            const alert = dialog.getByRole('alert');
+            await expect(alert).toBeHidden();
+            await dialog.getByText('Deselect All', { exact: true }).click();
+            await dialog.getByLabel('[Server default]', { exact: true }).uncheck();
+            await ok.click();
+            await expect(alert).toHaveText('Select at least one option before clicking OK.');
+            assert.deepEqual(await properties(page), before, 'Nothing is applied');
+            assert.equal(await page.evaluate(() => window.dirtyCount), 0);
+            await dialog.getByLabel(option, { exact: true }).check();
+            await expect(alert).toBeHidden();
+            await dialog.getByLabel(option, { exact: true }).uncheck();
+            await ok.click();
+            await expect(alert).toBeVisible();
+            await dialog.getByLabel('[Server default]', { exact: true }).check();
+            await expect(alert).toBeHidden();
+            await ok.click();
+            await expect(dialog).toHaveCount(0);
+            assert.equal((await properties(page))[defaultKey], true);
+        });
+    }
+
+    for (const [title, query] of [['Trusted Server Certificates', ''], ['Trusted Client Certificates', 'server=1']]) {
+        await check(`${title} picker refuses OK with nothing ticked`, query, {}, async page => {
+            if (query) await page.locator('#tls').getByLabel('Required', { exact: true }).check();
+            const edit = page.locator('#tls').getByText(`${title}:`, { exact: true }).locator('xpath=following::button[1]');
+            const dirtied = await page.evaluate(() => window.dirtyCount);
+            await edit.click();
+            const dialog = page.getByRole('dialog', { name: 'Certificate Picker', exact: true });
+            const ok = dialog.getByRole('button', { name: 'OK', exact: true });
+            const alert = dialog.getByRole('alert');
+            const before = await properties(page);
+            await dialog.getByText('Deselect All', { exact: true }).click();
+            await ok.click();
+            await expect(alert).toHaveText('Select [JVM Truststore] or at least one certificate before clicking OK.');
+            assert.deepEqual(await properties(page), before, 'Nothing is applied');
+            assert.equal(await page.evaluate(() => window.dirtyCount), dirtied);
+            await dialog.getByLabel('existing', { exact: true }).check();
+            await expect(alert).toBeHidden();
+            await ok.click();
+            await expect(dialog).toHaveCount(0);
+            let after = await properties(page);
+            assert.equal(after.trustSystemTruststore, false);
+            assert.deepEqual(after.trustedServerCertificates, { string: ['existing'] });
+            await edit.click();
+            await dialog.getByText('Deselect All', { exact: true }).click();
+            await dialog.getByLabel('[JVM Truststore]', { exact: true }).check();
+            await ok.click();
+            await expect(dialog).toHaveCount(0);
+            after = await properties(page);
+            assert.equal(after.trustSystemTruststore, true);
+        });
+    }
+
     await check('Manual aliases retain focus, accept paste and clear to null after lookup failure', '', { failStores: ['private'] }, async page => {
         const input = page.locator('#tls input[data-fkey="clientCertificateAlias"]');
         await input.pressSequentially('client-key', { delay: 10 });
