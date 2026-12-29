@@ -269,7 +269,8 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             properties.setClientAuthMode(authMode);
         }
 
-        var issuerSelectorEnabled = authMode != ClientAuthMode.NONE;
+        // Trusted client certificates only apply to a connector in server mode with the TLS Manager on.
+        var issuerSelectorEnabled = isServerMode && properties.isTlsManagerEnabled() && authMode != ClientAuthMode.NONE;
         trustedClientCertsLabel.setEnabled(issuerSelectorEnabled);
         trustedClientCertsButton.setEnabled(issuerSelectorEnabled);
         trustedClientCertsText.setEnabled(issuerSelectorEnabled);
@@ -368,11 +369,13 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
         if (connectorPluginProperties instanceof TLSConnectorProperties tlsConnectorProperties) {
             this.properties = tlsConnectorProperties;
 
+            // The redraw below enables rows by server or client mode, so work out the mode first.
+            attemptDetermineTransportAndDirectionality();
+
             fetchData();
             redrawState();
             handleManagerEnabledButton(tlsConnectorProperties.isTlsManagerEnabled());
 
-            attemptDetermineTransportAndDirectionality();
             generalLayoutComponents.forEach(component -> component.setVisible(true));
 
             if (transport == Transport.TCP) {
