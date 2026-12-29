@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { parseCertificate, getSuggestedAlias, isValidPemCertificate, isValidPemPrivateKey } from '../utils/certificateUtils'
+import { lowercaseAliasInput, toStoredAlias } from '../utils/aliasUtils'
 import { verifyCertificate } from '../utils/verificationUtils'
 import { fetchCertificates } from '../services/tlsService'
 import { useNotification } from '../context/NotificationContext'
@@ -105,7 +106,7 @@ export const useCertificateImport = (targetStore, currentCertificates = null) =>
       
       // Auto-complete alias if it's empty
       if (!alias.trim()) {
-        const suggestedAlias = getSuggestedAlias(details)
+        const suggestedAlias = toStoredAlias(getSuggestedAlias(details))
         if (suggestedAlias) {
           setAlias(suggestedAlias)
           // Check for conflicts immediately after setting the suggested alias
@@ -276,9 +277,10 @@ export const useCertificateImport = (targetStore, currentCertificates = null) =>
     }
   }
 
-  // Handle alias change
+  // Handle alias change. Also runs when an input method finishes composing: that event has no isComposing
+  // flag, so this pass lowercases the composed text.
   const handleAliasChange = (e) => {
-    const newAlias = e.target.value
+    const newAlias = lowercaseAliasInput(e.target, e.nativeEvent?.isComposing)
     setAlias(newAlias)
     checkAliasExists(newAlias)
   }

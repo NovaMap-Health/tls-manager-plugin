@@ -269,7 +269,8 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             properties.setClientAuthMode(authMode);
         }
 
-        var issuerSelectorEnabled = authMode != ClientAuthMode.NONE;
+        // Trusted client certificates only apply to a connector in server mode with the TLS Manager on.
+        var issuerSelectorEnabled = isServerMode && properties.isTlsManagerEnabled() && authMode != ClientAuthMode.NONE;
         trustedClientCertsLabel.setEnabled(issuerSelectorEnabled);
         trustedClientCertsButton.setEnabled(issuerSelectorEnabled);
         trustedClientCertsText.setEnabled(issuerSelectorEnabled);
@@ -373,11 +374,13 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
         if (connectorPluginProperties instanceof TLSConnectorProperties tlsConnectorProperties) {
             this.properties = tlsConnectorProperties;
 
+            // The redraw below enables rows by server or client mode, so work out the mode first.
+            attemptDetermineTransportAndDirectionality();
+
             fetchData();
             redrawState();
             handleManagerEnabledButton(tlsConnectorProperties.isTlsManagerEnabled());
 
-            attemptDetermineTransportAndDirectionality();
             generalLayoutComponents.forEach(component -> component.setVisible(true));
 
             if (transport == Transport.TCP) {
@@ -940,7 +943,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             </html>""";
         clientCertLabel.setToolTipText(clientCertificateToolTip);
         clientCertButton.setToolTipText(clientCertificateToolTip);
-        clientCertText.setToolTipText(cipherSuitesToolTip);
+        clientCertText.setToolTipText(clientCertificateToolTip);
 
         final var serverCertificateToolTip = """
             <html>
@@ -948,7 +951,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
             </html>""";
         serverCertificateLabel.setToolTipText(serverCertificateToolTip);
         serverCertificateButton.setToolTipText(serverCertificateToolTip);
-        serverCertificateText.setToolTipText(cipherSuitesToolTip);
+        serverCertificateText.setToolTipText(serverCertificateToolTip);
 
         final var clientAuthModeToolTip = """
             <html>
@@ -964,7 +967,6 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
 
         final var trustedClientCertsToolTip = """
             <html>
-            Determines which client certificates to trust.
             Determines which client certificates to trust.
             </html>""";
         trustedClientCertsLabel.setToolTipText(trustedClientCertsToolTip);

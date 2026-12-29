@@ -21690,8 +21690,16 @@ async function enrich(cert, store) {
     fingerprintSha1: parsed.fingerprintSha1
   };
 }
+var VIEW_FORBIDDEN_MESSAGE = 'You do not have permission to view certificates. Ask your administrator to grant the "View TLS Certificates" permission.';
 async function fetchStore(path, key, store) {
-  const data = await api.get(`${EXT}/${path}`);
+  let data;
+  try {
+    data = await api.get(`${EXT}/${path}`);
+  } catch (err) {
+    const status = err && (err.response && err.response.status || err.status);
+    if (status === 403) throw Object.assign(new Error(VIEW_FORBIDDEN_MESSAGE), { status: 403 });
+    throw err;
+  }
   const out = [];
   for (const cert of listOf(data, key)) {
     if (!cert || !cert.certificate || !String(cert.certificate).trim()) continue;
@@ -21702,6 +21710,18 @@ async function fetchStore(path, key, store) {
 var fetchSystemCertificates = () => fetchStore("systemCertificates", "trustedCertificate", "native");
 var fetchTrustedCertificates = () => fetchStore("trustedCertificates", "trustedCertificate", "trusted");
 var fetchLocalCertificates = () => fetchStore("localCertificates", "localCertificate", "private");
+var fetchLocalCertificatesWithKeys = () => fetchStore("localCertificates/withKeys", "localCertificate", "private");
+async function fetchPrivateKeyFor(alias) {
+  let certs;
+  try {
+    certs = await fetchLocalCertificatesWithKeys();
+  } catch (err) {
+    const denied = err && err.response && err.response.status === 403;
+    throw new Error(denied ? "you do not have permission to read private keys" : err && err.message || "the request failed");
+  }
+  const match = certs.find((c) => c.alias === alias);
+  return match && match.rawPrivateKey ? match.rawPrivateKey : null;
+}
 async function fetchRemoteCertificates(url) {
   if (!url || !String(url).startsWith("https://")) throw new Error("URL must be a valid HTTPS URL");
   const data = await api.get(`${EXT}/remoteCertificates?url=${encodeURIComponent(url)}`);
@@ -21731,7 +21751,11 @@ function putList(store, certs) {
   }
   return api.put(`${EXT}/localCertificates`, { list: { localCertificate: certs.map((c) => ({ alias: c.alias, certificate: c.rawCertificate, key: c.rawPrivateKey })) } });
 }
-var currentFor = async (store, current) => current ? current.slice() : store === "trusted" ? await fetchTrustedCertificates() : await fetchLocalCertificates();
+var currentFor = async (store, current) => {
+  if (store === "private") return fetchLocalCertificates();
+  if (current) return current.slice();
+  return store === "trusted" ? await fetchTrustedCertificates() : await fetchLocalCertificates();
+};
 async function updateCertificates(store, { alias, pemText, privateKeyText }, current) {
   const certs = await currentFor(store, current);
   const i = certs.findIndex((c) => c.alias === alias);
@@ -21756,6 +21780,23 @@ async function removeCertificate(store, alias, current) {
   certs.splice(i, 1);
   await putList(store, certs);
   return { success: true };
+}
+
+// web/aliasUtils.js
+function toStoredAlias(alias) {
+  return (alias ?? "").toLowerCase();
+}
+function lowercaseAliasInput(input, isComposing = false) {
+  const { value, selectionStart, selectionEnd } = input;
+  const lower = toStoredAlias(value);
+  if (isComposing || lower === value) {
+    return value;
+  }
+  input.value = lower;
+  if (selectionStart !== null) {
+    input.setSelectionRange(toStoredAlias(value.slice(0, selectionStart)).length, toStoredAlias(value.slice(0, selectionEnd)).length);
+  }
+  return lower;
 }
 
 // web/plugin.jsx
@@ -21948,6 +21989,12 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
     ]
   });
 }
+function lowercaseAsTyped(input) {
+  input.setAttribute("autocapitalize", "none");
+  input.addEventListener("input", (e) => lowercaseAliasInput(input, e.isComposing));
+  input.addEventListener("compositionend", () => lowercaseAliasInput(input));
+  return input;
+}
 function openCertPicker({ title, aliases, current, onApply, required = false }) {
   let chosen = current || "";
   const name = "tlscertpick-" + Math.random().toString(36).slice(2);
@@ -22065,7 +22112,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
   });
   let addRow = null;
   if (extMissing) {
-    const addInput = textInput("", { placeholder: "Certificate alias", style: { flex: "1" } });
+    const addInput = lowercaseAsTyped(textInput("", { placeholder: "Certificate alias", style: { flex: "1" } }));
     const add2 = () => {
       const v = addInput.value.trim();
       if (v) {
@@ -22140,6 +22187,14 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
   const commit = () => {
     if (getEntry() !== props) setEntry(props);
     onChange();
+  };
+  const lowercaseTypedAlias = (e) => {
+    if (e.target.dataset.fkey !== "clientCertificateAlias" || e.target.type !== "text") return;
+    const alias = props.clientCertificateAlias;
+    if (!alias || alias === toStoredAlias(alias)) return;
+    props.clientCertificateAlias = toStoredAlias(alias);
+    e.target.value = props.clientCertificateAlias;
+    commit();
   };
   const [data, setData] = React.useState({
     localAliases: null,
@@ -22402,7 +22457,7 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
       ] : []
     ];
   }
-  return /* @__PURE__ */ React.createElement("div", { ref: formRef }, /* @__PURE__ */ React.createElement(ConnectorForm, { properties: props, fields: fieldDefs(), onChange: commit }));
+  return /* @__PURE__ */ React.createElement("div", { ref: formRef, onBlur: lowercaseTypedAlias }, /* @__PURE__ */ React.createElement(ConnectorForm, { properties: props, fields: fieldDefs(), onChange: commit }));
 }
 var tlsPanel = {
   id: "tls-manager",
@@ -22434,7 +22489,7 @@ function certTableEl(certs, store, act) {
   if (!certs.length) return /* @__PURE__ */ React.createElement("div", { className: "dt-empty", style: { padding: "24px" } }, "No certificates in this store.");
   return /* @__PURE__ */ React.createElement("table", { className: "dt" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", { style: { width: "130px" } }, "Status"), /* @__PURE__ */ React.createElement("th", null, "Alias"), /* @__PURE__ */ React.createElement("th", null, "Subject"), /* @__PURE__ */ React.createElement("th", { style: { width: "150px" } }, "Type"), /* @__PURE__ */ React.createElement("th", { style: { width: "110px" } }, "Expires"), /* @__PURE__ */ React.createElement("th", { style: { width: "60px" } }, "In Use"), /* @__PURE__ */ React.createElement("th", { style: { width: "1px" } }))), /* @__PURE__ */ React.createElement("tbody", null, certs.map((c) => {
     const s = certStatus(c);
-    return /* @__PURE__ */ React.createElement("tr", { key: c.store + ":" + c.alias }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", { className: "status-cell" }, /* @__PURE__ */ React.createElement("span", { className: "pip " + s.pip }), " ", s.label)), /* @__PURE__ */ React.createElement("td", null, c.alias), /* @__PURE__ */ React.createElement("td", { title: c.subject, style: { maxWidth: "260px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, c.name), /* @__PURE__ */ React.createElement("td", null, c.type), /* @__PURE__ */ React.createElement("td", { className: "num" }, c.validTo), /* @__PURE__ */ React.createElement("td", { className: "num" }, (c.channelsInUse || []).length || ""), /* @__PURE__ */ React.createElement("td", { style: { whiteSpace: "nowrap", textAlign: "right" } }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", onClick: () => act.openDetails(c) }, "Details"), store !== "native" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !act.canWrite, onClick: () => act.editAlias(c) }, "Edit"), store !== "native" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm btn-danger", disabled: !act.canWrite, onClick: () => act.removeCert(c) }, "Delete")));
+    return /* @__PURE__ */ React.createElement("tr", { key: c.store + ":" + c.alias }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", { className: "status-cell" }, /* @__PURE__ */ React.createElement("span", { className: "pip " + s.pip }), " ", s.label)), /* @__PURE__ */ React.createElement("td", null, c.alias), /* @__PURE__ */ React.createElement("td", { title: c.subject, style: { maxWidth: "260px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, c.name), /* @__PURE__ */ React.createElement("td", null, c.type), /* @__PURE__ */ React.createElement("td", { className: "num" }, c.validTo), /* @__PURE__ */ React.createElement("td", { className: "num" }, (c.channelsInUse || []).length || ""), /* @__PURE__ */ React.createElement("td", { style: { whiteSpace: "nowrap", textAlign: "right" } }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", onClick: () => act.openDetails(c) }, "Details"), store !== "native" && act.canManage && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !act.canWrite, onClick: () => act.editAlias(c) }, "Edit"), store !== "native" && act.canManage && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm btn-danger", disabled: !act.canWrite, onClick: () => act.removeCert(c) }, "Delete")));
   })));
 }
 var toCertPem = (v) => v && /-----BEGIN/.test(v) ? v : v ? base64ToPem(v) : v;
@@ -22638,7 +22693,7 @@ function TlsManagerPanel() {
       } else {
         storeStateRef.current[key] = {
           status: "error",
-          error: `Unable to load ${label}. ${result.reason?.message || "The request failed."} Refresh successfully before making changes.`
+          error: result.reason?.status === 403 ? result.reason.message : `Unable to load ${label}. ${result.reason?.message || "The request failed."} Refresh successfully before making changes.`
         };
       }
     });
@@ -22705,6 +22760,7 @@ function TlsManagerPanel() {
     value instanceof Node ? h("div", value) : h("div", mono ? { className: "mono", style: { fontSize: "12px", wordBreak: "break-all" } } : {}, value == null || value === "" ? "\u2014" : String(value))
   );
   function openDetails(cert) {
+    const privateKeyOf = () => cert.rawPrivateKey ? Promise.resolve(cert.rawPrivateKey) : fetchPrivateKeyFor(cert.alias);
     const p = cert.parsedCertificate || {};
     const san = p.subjectAltNames || {};
     const s = certStatus(cert);
@@ -22734,12 +22790,26 @@ function TlsManagerPanel() {
       pem.style.display = pem.style.display === "none" ? "block" : "none";
     } }, "Show / hide raw certificate (PEM)");
     body.appendChild(h("div", { style: { marginTop: "10px" } }, pemToggle, pem));
-    if (cert.hasPrivateKey && cert.rawPrivateKey) {
-      const key = h("pre.mono", { style: { display: "none", fontSize: "11px", whiteSpace: "pre-wrap", wordBreak: "break-all", background: "var(--bg2)", padding: "8px", borderRadius: "4px", maxHeight: "180px", overflow: "auto" } }, cert.rawPrivateKey);
-      const keyToggle = h("a", { href: "#", style: { color: "var(--accent)" }, onClick: (e) => {
+    if (cert.hasPrivateKey) {
+      let keyLoaded = false;
+      const key = h("pre.mono", { style: { display: "none", fontSize: "11px", whiteSpace: "pre-wrap", wordBreak: "break-all", background: "var(--bg2)", padding: "8px", borderRadius: "4px", maxHeight: "180px", overflow: "auto" } });
+      const keyToggle = h("a", { href: "#", style: { color: "var(--accent)" } }, "Show / hide private key");
+      keyToggle.addEventListener("click", async (e) => {
         e.preventDefault();
-        key.style.display = key.style.display === "none" ? "block" : "none";
-      } }, "Show / hide private key");
+        if (key.style.display !== "none") {
+          key.style.display = "none";
+          return;
+        }
+        key.style.display = "block";
+        if (keyLoaded) return;
+        key.textContent = "Loading\u2026";
+        try {
+          key.textContent = await privateKeyOf() || "No private key stored for this alias.";
+          keyLoaded = true;
+        } catch (err) {
+          key.textContent = "Could not load the private key: " + err.message;
+        }
+      });
       body.appendChild(h("div", { style: { marginTop: "8px" } }, keyToggle, key));
     }
     const verifyOut = h("div", { style: { marginTop: "10px" } });
@@ -22749,7 +22819,8 @@ function TlsManagerPanel() {
       clear(verifyOut);
       verifyOut.appendChild(h("div.text-text-faint", { style: { fontSize: "12px" } }, "Verifying\u2026"));
       try {
-        const res = await verifyCertificate(toCertPem(cert.rawCertificate), cert.rawPrivateKey ? toKeyPem(cert.rawPrivateKey) : null);
+        const keyText = cert.hasPrivateKey ? cert.rawPrivateKey || null : null;
+        const res = await verifyCertificate(toCertPem(cert.rawCertificate), keyText ? toKeyPem(keyText) : null);
         if (mountedRef.current && verifyOut.isConnected) renderVerification(verifyOut, res);
       } catch (err) {
         if (mountedRef.current && verifyOut.isConnected) renderVerification(verifyOut, { success: false, error: "Verification failed: " + err.message });
@@ -22781,7 +22852,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
     const next = await promptDialog("Edit Alias", "Certificate alias", cert.alias);
     if (next == null) return;
     if (!writableStore(cert.store, state)) return;
-    const trimmed = next.trim();
+    const trimmed = toStoredAlias(next.trim());
     if (!trimmed || trimmed === cert.alias) return;
     const lower = trimmed.toLowerCase();
     const collides = (storesRef.current[cert.store] || []).some((c) => (c.alias || "").toLowerCase() === lower && (c.alias || "").toLowerCase() !== cert.alias.toLowerCase());
@@ -22816,7 +22887,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
   }
   function openImportFile(store) {
     if (!writableStore(store)) return;
-    const aliasInput = textInput("", { placeholder: "Alias", style: { width: "240px" } });
+    const aliasInput = lowercaseAsTyped(textInput("", { placeholder: "Alias", style: { width: "240px" } }));
     const pemArea = h("textarea", { rows: 6, placeholder: "-----BEGIN CERTIFICATE-----", style: { width: "100%", fontFamily: "var(--font-mono)", fontSize: "12px" } });
     const keyArea = store === "private" ? h("textarea", { rows: 5, placeholder: "-----BEGIN PRIVATE KEY-----", style: { width: "100%", fontFamily: "var(--font-mono)", fontSize: "12px" } }) : null;
     const verifyOut = h("div", { style: { marginTop: "2px" } });
@@ -22831,7 +22902,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
       if (!pem || !isValidPemCertificate(pem)) return;
       let suggested = null;
       try {
-        suggested = getSuggestedAlias(await parseCertificate(pem));
+        suggested = toStoredAlias(getSuggestedAlias(await parseCertificate(pem)));
       } catch {
       }
       if (!mountedRef.current || !aliasInput.isConnected || request !== aliasRevision || pemArea.value.trim() !== pem || aliasInput.value.trim() !== typed) return;
@@ -22918,7 +22989,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
   function openImportUrl() {
     if (!writableStore("trusted")) return;
     const urlInput = textInput("https://", { style: { flex: "1" } });
-    const aliasInput = textInput("", { placeholder: "Alias", style: { width: "240px" } });
+    const aliasInput = lowercaseAsTyped(textInput("", { placeholder: "Alias", style: { width: "240px" } }));
     const heading = h("div", { style: { fontWeight: "600", fontSize: "13px", display: "none" } }, "Select a certificate to import");
     const listWrap = h("div", { style: { flexDirection: "column", gap: "6px", maxHeight: "260px", overflow: "auto", display: "none" } });
     const verifyOut = h("div", { style: { marginTop: "2px" } });
@@ -22930,7 +23001,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
     const rows = [];
     const choose = (c) => {
       chosen = c;
-      if (c.alias) aliasInput.value = c.alias;
+      if (c.alias) aliasInput.value = toStoredAlias(c.alias);
       verifyInto(verifyOut, toCertPem(c.certificate), null);
     };
     const fetchBtn = h("button.btn.btn-sm", { type: "button" }, "Fetch");
@@ -23054,7 +23125,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
   }
   function openImportChain() {
     if (!writableStore("trusted")) return;
-    const aliasInput = textInput("", { placeholder: "Alias", style: { width: "240px" } });
+    const aliasInput = lowercaseAsTyped(textInput("", { placeholder: "Alias", style: { width: "240px" } }));
     const pemArea = h("textarea", { rows: 6, placeholder: "-----BEGIN CERTIFICATE-----\n\u2026\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\n\u2026", style: { width: "100%", fontFamily: "var(--font-mono)", fontSize: "12px" } });
     const foundMsg = h("div.hint", { style: { display: "none" } });
     const listWrap = h("div", { style: { flexDirection: "column", gap: "6px", maxHeight: "220px", overflow: "auto", display: "none" } });
@@ -23066,7 +23137,7 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
     const pickCert = h("button.btn.btn-sm", { type: "button" }, "Choose file\u2026");
     const choose = (c) => {
       chosen = c;
-      if (c.alias) aliasInput.value = c.alias;
+      if (c.alias) aliasInput.value = toStoredAlias(c.alias);
       verifyInto(verifyOut, c.certificate, null);
     };
     async function reparse() {
@@ -23177,9 +23248,10 @@ The existing certificate is used by ${chans.length} channel(s): ${chans.join(", 
   }
   const tabDef = STORE_TABS.find((t) => t.key === tab) || STORE_TABS[0];
   const storeState = storeStateRef.current[tab];
-  const canWrite = storeState.status === "ready" && !writePendingRef.current;
-  const act = { openDetails, editAlias, removeCert, canWrite };
-  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "tabs", style: { marginBottom: "10px" } }, STORE_TABS.map((t) => /* @__PURE__ */ React.createElement("button", { key: t.key, type: "button", className: "tab" + (t.key === tab ? " active" : ""), onClick: () => setTab(t.key) }, t.label, " (", storesRef.current[t.key].length, ")"))), /* @__PURE__ */ React.createElement("div", { className: "panel" }, /* @__PURE__ */ React.createElement("div", { className: "panel-header" }, tabDef.label, /* @__PURE__ */ React.createElement("div", { className: "panel-tools" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: writePendingRef.current, onClick: refresh }, "Refresh"), tab === "trusted" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !canWrite, onClick: () => openImportFile("trusted") }, "Import Certificate"), tab === "trusted" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !canWrite, onClick: openImportChain }, "Import Chain"), tab === "trusted" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !canWrite, onClick: openImportUrl }, "Import from URL"), tab === "private" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm btn-primary", disabled: !canWrite, onClick: () => openImportFile("private") }, "Import Key Pair"))), /* @__PURE__ */ React.createElement("div", { className: "panel-body flush" }, tabDef.readonly && /* @__PURE__ */ React.createElement("div", { className: "hint", style: { padding: "8px 14px" } }, "Read-only system truststore (from the engine's JRE)."), storeState.error && /* @__PURE__ */ React.createElement("div", { role: "alert", style: { padding: "12px 14px", color: "var(--err)" } }, storeState.error), certTableEl(storesRef.current[tab], tab, act))), /* @__PURE__ */ React.createElement("div", { className: "text-text-faint", style: { marginTop: "10px", fontSize: "11px" } }, version ? `TLS Manager Plugin ${version} \xB7 ` : "", "Sponsored by NovaMap Health & Diridium Technologies, donated to the Open Integration Engine initiative."));
+  const canManage = typeof platform.checkTask === "function" ? platform.checkTask("settings_TLS Manager", "doSave") : true;
+  const canWrite = canManage && storeState.status === "ready" && !writePendingRef.current;
+  const act = { openDetails, editAlias, removeCert, canWrite, canManage };
+  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "tabs", style: { marginBottom: "10px" } }, STORE_TABS.map((t) => /* @__PURE__ */ React.createElement("button", { key: t.key, type: "button", className: "tab" + (t.key === tab ? " active" : ""), onClick: () => setTab(t.key) }, t.label, " (", storesRef.current[t.key].length, ")"))), /* @__PURE__ */ React.createElement("div", { className: "panel" }, /* @__PURE__ */ React.createElement("div", { className: "panel-header" }, tabDef.label, /* @__PURE__ */ React.createElement("div", { className: "panel-tools" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: writePendingRef.current, onClick: refresh }, "Refresh"), canManage && tab === "trusted" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !canWrite, onClick: () => openImportFile("trusted") }, "Import Certificate"), canManage && tab === "trusted" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !canWrite, onClick: openImportChain }, "Import Chain"), canManage && tab === "trusted" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", disabled: !canWrite, onClick: openImportUrl }, "Import from URL"), canManage && tab === "private" && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm btn-primary", disabled: !canWrite, onClick: () => openImportFile("private") }, "Import Key Pair"))), /* @__PURE__ */ React.createElement("div", { className: "panel-body flush" }, tabDef.readonly && /* @__PURE__ */ React.createElement("div", { className: "hint", style: { padding: "8px 14px" } }, "Read-only system truststore (from the engine's JRE)."), storeState.error && /* @__PURE__ */ React.createElement("div", { role: "alert", style: { padding: "12px 14px", color: "var(--err)" } }, storeState.error), certTableEl(storesRef.current[tab], tab, act))), /* @__PURE__ */ React.createElement("div", { className: "text-text-faint", style: { marginTop: "10px", fontSize: "11px" } }, version ? `TLS Manager Plugin ${version} \xB7 ` : "", "Sponsored by NovaMap Health & Diridium Technologies, donated to the Open Integration Engine initiative."));
 }
 function register(platform2) {
   platform2.registerConnectorPropertiesPanel(tlsPanel);

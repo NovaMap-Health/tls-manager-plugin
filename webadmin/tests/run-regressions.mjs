@@ -20,7 +20,8 @@ let server;
 
 const rsa = await certificate('a.example');
 const ec = await certificate('b.example', { type: 'EC' });
-const certificates = { 'a.example': rsa.pem, 'b.example': ec.pem };
+const mixed = await certificate('Mixed.Example');
+const certificates = { 'a.example': rsa.pem, 'b.example': ec.pem, 'Mixed.Example': mixed.pem };
 const fixture = overrides => ({
     certificates, failStores: [], failPut: false, failRefreshAfterPut: false,
     stores: { native: [], trusted: [{ alias: 'existing', certificate: certificates['a.example'] }], private: [] },
@@ -205,6 +206,110 @@ try {
         await page.evaluate(() => window.delayedCrypto.release([0, 1]));
         await expect(dialog.locator('input')).toHaveValue('my-alias');
         await expect(dialog.getByText(verificationMessage, { exact: true })).toBeVisible();
+    });
+
+    const aliasesWritten = async page => (await puts(page)).map(w => w.body.list.trustedCertificate.map(c => c.alias));
+
+    await check('Import alias is lowercase as suggested and as typed, keeps the caret, and saves lowercase', 'view=manager', {}, async page => {
+        await page.getByRole('button', { name: 'Import Certificate', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Import Trusted Certificate', exact: true });
+        const alias = dialog.locator('input');
+        await dialog.locator('textarea').fill(mixed.pem);
+        await expect(alias).toHaveValue('mixed.example');
+        await alias.fill('');
+        await alias.pressSequentially('NewCert');
+        await expect(alias).toHaveValue('newcert');
+        await alias.press('Home');
+        await alias.press('ArrowRight');
+        await alias.pressSequentially('X');
+        await expect(alias).toHaveValue('nxewcert');
+        assert.equal(await alias.evaluate(input => input.selectionStart), 2);
+        await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        assert.deepEqual(await aliasesWritten(page), [['existing', 'nxewcert']]);
+    });
+
+    await check('Replacing a certificate by its alias in capitals writes one entry, not two', 'view=manager', {}, async page => {
+        const dialog = await openImport(page);
+        await dialog.locator('input').fill('EXISTING');
+        await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Replace Existing Certificate', exact: true })
+            .getByRole('button', { name: 'Replace Certificate', exact: true }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        assert.deepEqual(await aliasesWritten(page), [['existing']]);
+    });
+
+    await check('Edit Alias saves lowercase', 'view=manager', {}, async page => {
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Edit Alias', exact: true });
+        await dialog.locator('input').fill('Renamed-Cert');
+        await dialog.getByRole('button', { name: 'OK', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        assert.deepEqual(await aliasesWritten(page), [['renamed-cert']]);
+    });
+
+    await check('Alias text an input method composes is lowercased when the composition ends', 'view=manager', {}, async page => {
+        await page.getByRole('button', { name: 'Import Certificate', exact: true }).click();
+        const alias = page.getByRole('dialog', { name: 'Import Trusted Certificate', exact: true }).locator('input');
+        await alias.evaluate(input => {
+            input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+            input.value = 'Composed-Alias';
+            input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+        });
+        await expect(alias).toHaveValue('Composed-Alias');
+        await alias.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })));
+        await expect(alias).toHaveValue('composed-alias');
+    });
+
+    await check('Aliases typed by hand when the plugin is missing are lowercase', '', {
+        failStores: ['private'], storeStatus: 404
+    }, async page => {
+        const manual = page.locator('#tls input[data-fkey="clientCertificateAlias"]');
+        await manual.focus();
+        // A real composition, as an input method sends it. The field must not change under it.
+        const cdp = await page.context().newCDPSession(page);
+        for (const text of ['C', 'Cl', 'Cli']) {
+            await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+        }
+        await cdp.send('Input.insertText', { text: 'Client' });
+        await expect(manual).toHaveValue('Client');
+        await manual.press('Home');
+        await manual.press('ArrowRight');
+        await manual.pressSequentially('XY');
+        await expect(manual).toHaveValue('CXYlient');
+        // Protocols and Ciphers come first with the same label; the trust picker's is last in client mode.
+        // This one click leaves the alias field, which lowercases it, and must still open the picker.
+        await page.locator('#tls').getByRole('button', { name: 'Edit…', exact: true }).last().click();
+        const picker = page.getByRole('dialog', { name: 'Certificate Picker', exact: true });
+        await expect(picker).toBeVisible();
+        await expect(manual).toHaveValue('cxylient');
+        assert.equal((await properties(page)).clientCertificateAlias, 'cxylient');
+        const add = picker.getByPlaceholder('Certificate alias');
+        await add.pressSequentially('Partner-CA');
+        await expect(add).toHaveValue('partner-ca');
+        await picker.getByRole('button', { name: 'Add', exact: true }).click();
+        await picker.getByRole('button', { name: 'OK', exact: true }).click();
+        assert.deepEqual((await properties(page)).trustedServerCertificates, { string: ['partner-ca'] });
+    });
+
+    await check('An alias suggested by a URL fetch is shown and saved lowercase', 'view=manager', {}, async page => {
+        const dialog = await openUrl(page);
+        await fetchUrl(page, dialog, 'https://mixed.example', 1);
+        await page.evaluate(() => window.testApi.resolveRemote(0, 'Mixed.Example'));
+        await expect(dialog.locator('input[type="text"]').nth(1)).toHaveValue('mixed.example');
+        await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        assert.deepEqual(await aliasesWritten(page), [['existing', 'mixed.example']]);
+    });
+
+    await check('An alias suggested by a chain is shown and saved lowercase', 'view=manager', {}, async page => {
+        await page.getByRole('button', { name: 'Import Chain', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Import Certificate Chain', exact: true });
+        await dialog.locator('textarea').fill(mixed.pem);
+        await expect(dialog.locator('input[type="text"]')).toHaveValue('mixed.example');
+        await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        assert.deepEqual(await aliasesWritten(page), [['existing', 'mixed.example']]);
     });
 
     await check('Old successful verification cannot replace a newer key mismatch or cleared input', 'view=manager', {}, async page => {

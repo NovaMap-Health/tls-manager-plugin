@@ -60,8 +60,7 @@ export default function EditAliasDialog({
       const result = await updateCertificateAlias(
         certificate.store, 
         certificate.alias, 
-        newAlias,
-        currentCertificates
+        newAlias
       )
       if (result.success) {
         onSuccess?.(result.data)
@@ -117,6 +116,7 @@ export default function EditAliasDialog({
               label="New Alias"
               value={newAlias}
               onChange={handleAliasChange}
+              slotProps={{ htmlInput: { onCompositionEnd: handleAliasChange, autoCapitalize: 'none' } }}
               error={Boolean(apiError)}
               helperText={apiError || aliasWarning || "Enter a unique alias for this certificate"}
               fullWidth

@@ -43,10 +43,11 @@ const React = platform.React;
 import { ConnectorForm, h, clear, textInput, asBool, YES_NO, modal, icon, toast, confirmDialog, promptDialog, checkbox, pickFile } from '@oie/web-ui';
 import {
     fetchSystemCertificates, fetchTrustedCertificates, fetchLocalCertificates,
-    fetchRemoteCertificates, updateCertificates, updateCertificateAlias, removeCertificate
+    fetchRemoteCertificates, updateCertificates, updateCertificateAlias, removeCertificate, fetchPrivateKeyFor
 } from './tlsService.js';
 import { isValidPemCertificate, isValidPemPrivateKey, parseCertificateChainFromPem, base64ToPem, base64ToPrivateKeyPem, parseCertificate, getSuggestedAlias } from './certificateUtils.js';
 import { verifyCertificate } from './verificationUtils.js';
+import { lowercaseAliasInput, toStoredAlias } from './aliasUtils.js';
 
 const FQCN = 'org.openintegrationengine.tlsmanager.shared.properties.TLSConnectorProperties';
 // The TLS Manager servlet uses @Path("/tlsmanager") — NOT the usual
@@ -239,6 +240,14 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
     });
 }
 
+/* Lowercase an alias field as it is typed in, and once an input method finishes composing (see aliasUtils.js). */
+function lowercaseAsTyped(input) {
+    input.setAttribute('autocapitalize', 'none');
+    input.addEventListener('input', (e) => lowercaseAliasInput(input, e.isComposing));
+    input.addEventListener('compositionend', () => lowercaseAliasInput(input));
+    return input;
+}
+
 /* Single-select certificate picker. Server identity requires a local certificate;
  * optional client identity retains its explicit clearing option. */
 function openCertPicker({ title, aliases, current, onApply, required = false }) {
@@ -334,7 +343,7 @@ function openTrustPicker({ title, aliases, extMissing, trustSystemTruststore, se
     /* Manual entry when the engine plugin can't enumerate the truststore. */
     let addRow = null;
     if (extMissing) {
-        const addInput = textInput('', { placeholder: 'Certificate alias', style: { flex: '1' } });
+        const addInput = lowercaseAsTyped(textInput('', { placeholder: 'Certificate alias', style: { flex: '1' } }));
         const add = () => {
             const v = addInput.value.trim();
             if (v) { sel.add(v); addInput.value = ''; build(); }
@@ -399,6 +408,18 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
     const commit = () => {
         if (getEntry() !== props) setEntry(props);
         onChange();
+    };
+
+    /* Lowercase a client certificate alias typed by hand once the user leaves the field. ConnectorForm owns that
+     * input, and changing its text while typing moves the caret and breaks input methods. Write the field directly:
+     * repainting the form here replaces its buttons, and the click that left the field is lost. */
+    const lowercaseTypedAlias = (e) => {
+        if (e.target.dataset.fkey !== 'clientCertificateAlias' || e.target.type !== 'text') return;
+        const alias = props.clientCertificateAlias;
+        if (!alias || alias === toStoredAlias(alias)) return;
+        props.clientCertificateAlias = toStoredAlias(alias);
+        e.target.value = props.clientCertificateAlias;
+        commit();
     };
 
     /* Option sources: keystore/truststore aliases from the plugin servlet,
@@ -636,7 +657,7 @@ function TlsConnectorPanel({ getEntry, setEntry, connector, onChange }) {
         ];
     }
 
-    return <div ref={formRef}><ConnectorForm properties={props} fields={fieldDefs()} onChange={commit} /></div>;
+    return <div ref={formRef} onBlur={lowercaseTypedAlias}><ConnectorForm properties={props} fields={fieldDefs()} onChange={commit} /></div>;
 }
 
 const tlsPanel = {
@@ -705,8 +726,8 @@ function certTableEl(certs, store, act) {
                         <td className="num">{(c.channelsInUse || []).length || ''}</td>
                         <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                             <button type="button" className="btn btn-sm" onClick={() => act.openDetails(c)}>Details</button>
-                            {store !== 'native' && <button type="button" className="btn btn-sm" disabled={!act.canWrite} onClick={() => act.editAlias(c)}>Edit</button>}
-                            {store !== 'native' && <button type="button" className="btn btn-sm btn-danger" disabled={!act.canWrite} onClick={() => act.removeCert(c)}>Delete</button>}
+                            {store !== 'native' && act.canManage && <button type="button" className="btn btn-sm" disabled={!act.canWrite} onClick={() => act.editAlias(c)}>Edit</button>}
+                            {store !== 'native' && act.canManage && <button type="button" className="btn btn-sm btn-danger" disabled={!act.canWrite} onClick={() => act.removeCert(c)}>Delete</button>}
                         </td>
                     </tr>
                 );
@@ -916,7 +937,9 @@ function TlsManagerPanel() {
                 // rows for inspection, but prohibit whole-store writes until reload.
                 storeStateRef.current[key] = {
                     status: 'error',
-                    error: `Unable to load ${label}. ${result.reason?.message || 'The request failed.'} Refresh successfully before making changes.`
+                    error: result.reason?.status === 403
+                        ? result.reason.message
+                        : `Unable to load ${label}. ${result.reason?.message || 'The request failed.'} Refresh successfully before making changes.`
                 };
             }
         });
@@ -989,6 +1012,8 @@ function TlsManagerPanel() {
             : h('div', mono ? { className: 'mono', style: { fontSize: '12px', wordBreak: 'break-all' } } : {}, value == null || value === '' ? '—' : String(value)));
 
     function openDetails(cert) {
+        // Keys are not in the list, so a row that has one is fetched on demand.
+        const privateKeyOf = () => (cert.rawPrivateKey ? Promise.resolve(cert.rawPrivateKey) : fetchPrivateKeyFor(cert.alias));
         const p = cert.parsedCertificate || {};
         const san = p.subjectAltNames || {};
         const s = certStatus(cert);
@@ -1013,9 +1038,24 @@ function TlsManagerPanel() {
         const pem = h('pre.mono', { style: { display: 'none', fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--bg2)', padding: '8px', borderRadius: '4px', maxHeight: '220px', overflow: 'auto' } }, cert.rawCertificate || '');
         const pemToggle = h('a', { href: '#', style: { color: 'var(--accent)' }, onClick: (e) => { e.preventDefault(); pem.style.display = pem.style.display === 'none' ? 'block' : 'none'; } }, 'Show / hide raw certificate (PEM)');
         body.appendChild(h('div', { style: { marginTop: '10px' } }, pemToggle, pem));
-        if (cert.hasPrivateKey && cert.rawPrivateKey) {
-            const key = h('pre.mono', { style: { display: 'none', fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--bg2)', padding: '8px', borderRadius: '4px', maxHeight: '180px', overflow: 'auto' } }, cert.rawPrivateKey);
-            const keyToggle = h('a', { href: '#', style: { color: 'var(--accent)' }, onClick: (e) => { e.preventDefault(); key.style.display = key.style.display === 'none' ? 'block' : 'none'; } }, 'Show / hide private key');
+        // The list carries no private keys. They are fetched when the admin asks to see one.
+        if (cert.hasPrivateKey) {
+            let keyLoaded = false;
+            const key = h('pre.mono', { style: { display: 'none', fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'var(--bg2)', padding: '8px', borderRadius: '4px', maxHeight: '180px', overflow: 'auto' } });
+            const keyToggle = h('a', { href: '#', style: { color: 'var(--accent)' } }, 'Show / hide private key');
+            keyToggle.addEventListener('click', async (e) => {
+                e.preventDefault();
+                if (key.style.display !== 'none') { key.style.display = 'none'; return; }
+                key.style.display = 'block';
+                if (keyLoaded) return;
+                key.textContent = 'Loading…';
+                try {
+                    key.textContent = await privateKeyOf() || 'No private key stored for this alias.';
+                    keyLoaded = true;
+                } catch (err) {
+                    key.textContent = 'Could not load the private key: ' + err.message;
+                }
+            });
             body.appendChild(h('div', { style: { marginTop: '8px' } }, keyToggle, key));
         }
         const verifyOut = h('div', { style: { marginTop: '10px' } });
@@ -1025,7 +1065,10 @@ function TlsManagerPanel() {
             clear(verifyOut);
             verifyOut.appendChild(h('div.text-text-faint', { style: { fontSize: '12px' } }, 'Verifying…'));
             try {
-                const res = await verifyCertificate(toCertPem(cert.rawCertificate), cert.rawPrivateKey ? toKeyPem(cert.rawPrivateKey) : null);
+                // Use the key only if it is already loaded (Show private key loads it). Otherwise check
+                // the certificate alone, as the Certificate Manager page does; reading keys needs Manage.
+                const keyText = cert.hasPrivateKey ? cert.rawPrivateKey || null : null;
+                const res = await verifyCertificate(toCertPem(cert.rawCertificate), keyText ? toKeyPem(keyText) : null);
                 if (mountedRef.current && verifyOut.isConnected) renderVerification(verifyOut, res);
             } catch (err) {
                 if (mountedRef.current && verifyOut.isConnected) renderVerification(verifyOut, { success: false, error: 'Verification failed: ' + err.message });
@@ -1055,7 +1098,7 @@ function TlsManagerPanel() {
         const next = await promptDialog('Edit Alias', 'Certificate alias', cert.alias);
         if (next == null) return;
         if (!writableStore(cert.store, state)) return;
-        const trimmed = next.trim();
+        const trimmed = toStoredAlias(next.trim());
         if (!trimmed || trimmed === cert.alias) return;
         // Match the bundled WebUI (useAliasEdit): a case-insensitive collision with a
         // DIFFERENT entry in the same store prompts before replacing it (Java keystore
@@ -1100,7 +1143,7 @@ function TlsManagerPanel() {
 
     function openImportFile(store) {
         if (!writableStore(store)) return;
-        const aliasInput = textInput('', { placeholder: 'Alias', style: { width: '240px' } });
+        const aliasInput = lowercaseAsTyped(textInput('', { placeholder: 'Alias', style: { width: '240px' } }));
         const pemArea = h('textarea', { rows: 6, placeholder: '-----BEGIN CERTIFICATE-----', style: { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' } });
         const keyArea = store === 'private' ? h('textarea', { rows: 5, placeholder: '-----BEGIN PRIVATE KEY-----', style: { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' } }) : null;
         const verifyOut = h('div', { style: { marginTop: '2px' } });
@@ -1116,7 +1159,7 @@ function TlsManagerPanel() {
             const pem = pemArea.value.trim();
             if (!pem || !isValidPemCertificate(pem)) return;
             let suggested = null;
-            try { suggested = getSuggestedAlias(await parseCertificate(pem)); } catch { /* ignore parse errors */ }
+            try { suggested = toStoredAlias(getSuggestedAlias(await parseCertificate(pem))); } catch { /* ignore parse errors */ }
             if (!mountedRef.current || !aliasInput.isConnected || request !== aliasRevision || pemArea.value.trim() !== pem || aliasInput.value.trim() !== typed) return;
             if (suggested) { aliasInput.value = suggested; autoAlias = suggested; }
         }
@@ -1160,7 +1203,7 @@ function TlsManagerPanel() {
     function openImportUrl() {
         if (!writableStore('trusted')) return;
         const urlInput = textInput('https://', { style: { flex: '1' } });
-        const aliasInput = textInput('', { placeholder: 'Alias', style: { width: '240px' } });
+        const aliasInput = lowercaseAsTyped(textInput('', { placeholder: 'Alias', style: { width: '240px' } }));
         const heading = h('div', { style: { fontWeight: '600', fontSize: '13px', display: 'none' } }, 'Select a certificate to import');
         const listWrap = h('div', { style: { flexDirection: 'column', gap: '6px', maxHeight: '260px', overflow: 'auto', display: 'none' } });
         const verifyOut = h('div', { style: { marginTop: '2px' } });
@@ -1170,7 +1213,7 @@ function TlsManagerPanel() {
         let pending = false;
         let closed = false;
         const rows = [];
-        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = c.alias; verifyInto(verifyOut, toCertPem(c.certificate), null); };
+        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = toStoredAlias(c.alias); verifyInto(verifyOut, toCertPem(c.certificate), null); };
         const fetchBtn = h('button.btn.btn-sm', { type: 'button' }, 'Fetch');
         function invalidateSelection() {
             ++requestRevision;
@@ -1264,7 +1307,7 @@ function TlsManagerPanel() {
      * whole bundle). Verification of the selection is shown live and gates import. */
     function openImportChain() {
         if (!writableStore('trusted')) return;
-        const aliasInput = textInput('', { placeholder: 'Alias', style: { width: '240px' } });
+        const aliasInput = lowercaseAsTyped(textInput('', { placeholder: 'Alias', style: { width: '240px' } }));
         const pemArea = h('textarea', { rows: 6, placeholder: '-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\n…', style: { width: '100%', fontFamily: 'var(--font-mono)', fontSize: '12px' } });
         const foundMsg = h('div.hint', { style: { display: 'none' } });
         const listWrap = h('div', { style: { flexDirection: 'column', gap: '6px', maxHeight: '220px', overflow: 'auto', display: 'none' } });
@@ -1275,7 +1318,7 @@ function TlsManagerPanel() {
         const rows = [];
 
         const pickCert = h('button.btn.btn-sm', { type: 'button' }, 'Choose file…');
-        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = c.alias; verifyInto(verifyOut, c.certificate, null); };
+        const choose = (c) => { chosen = c; if (c.alias) aliasInput.value = toStoredAlias(c.alias); verifyInto(verifyOut, c.certificate, null); };
         async function reparse() {
             const request = ++parseRevision;
             const text = pemArea.value.trim();
@@ -1350,8 +1393,10 @@ function TlsManagerPanel() {
 
     const tabDef = STORE_TABS.find((t) => t.key === tab) || STORE_TABS[0];
     const storeState = storeStateRef.current[tab];
-    const canWrite = storeState.status === 'ready' && !writePendingRef.current;
-    const act = { openDetails, editAlias, removeCert, canWrite };
+    // Hidden unless the signed-in role holds the Manage TLS Certificates task. The server still enforces it.
+    const canManage = typeof platform.checkTask === 'function' ? platform.checkTask('settings_TLS Manager', 'doSave') : true;
+    const canWrite = canManage && storeState.status === 'ready' && !writePendingRef.current;
+    const act = { openDetails, editAlias, removeCert, canWrite, canManage };
 
     return (
         <div>
@@ -1367,10 +1412,10 @@ function TlsManagerPanel() {
                     {tabDef.label}
                     <div className="panel-tools">
                         <button type="button" className="btn btn-sm" disabled={writePendingRef.current} onClick={refresh}>Refresh</button>
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={() => openImportFile('trusted')}>Import Certificate</button>}
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportChain}>Import Chain</button>}
-                        {tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportUrl}>Import from URL</button>}
-                        {tab === 'private' && <button type="button" className="btn btn-sm btn-primary" disabled={!canWrite} onClick={() => openImportFile('private')}>Import Key Pair</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={() => openImportFile('trusted')}>Import Certificate</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportChain}>Import Chain</button>}
+                        {canManage && tab === 'trusted' && <button type="button" className="btn btn-sm" disabled={!canWrite} onClick={openImportUrl}>Import from URL</button>}
+                        {canManage && tab === 'private' && <button type="button" className="btn btn-sm btn-primary" disabled={!canWrite} onClick={() => openImportFile('private')}>Import Key Pair</button>}
                     </div>
                 </div>
                 <div className="panel-body flush">
