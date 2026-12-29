@@ -58,10 +58,12 @@ public class ConnectionUtils {
             host == null
             || host.isEmpty()
             || (port < 0)
-            || (port > 65534)
+            || (port > 65535)
         ) {
            return ConnectionTestResult.builder()
+               .success(false)
                .timestamp(startTime)
+               .requestedAddress(host)
                .message("Invalid host or port")
                .build();
         }
@@ -72,12 +74,14 @@ public class ConnectionUtils {
 
         InetSocketAddress localAddress = null;
         if (localAddr != null) {
+            // Port 0 binds any free local port, as the engine's own TCP Sender does.
             if (
                 localAddr.isEmpty()
-                || localPort <= 0
+                || localPort < 0
                 || localPort > 65535
             ) {
                 return ConnectionTestResult.builder()
+                    .success(false)
                     .timestamp(startTime)
                     .requestedAddress(host)
                     .message("Invalid local host or port")
