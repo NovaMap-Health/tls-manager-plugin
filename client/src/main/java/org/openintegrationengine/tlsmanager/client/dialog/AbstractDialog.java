@@ -62,6 +62,8 @@ public abstract class AbstractDialog extends MirthDialog {
 
     private final boolean shouldShowAllSelects;
 
+    private boolean isLoaded;
+
     protected RefreshTableModel tableModel;
 
     protected Supplier<Set<String>> dataSupplier;
@@ -217,7 +219,20 @@ public abstract class AbstractDialog extends MirthDialog {
 
     protected abstract void applyRenderers();
 
+    /** Whether the options as checked now are a selection OK may apply. */
+    protected abstract boolean hasValidSelection();
+
+    /**
+     * OK is enabled once the real options have arrived and the selection is valid.
+     * Subclasses call this when the checked options change.
+     */
+    protected final void updateOkButton() {
+        okButton.setEnabled(isLoaded && hasValidSelection());
+    }
+
     protected final void fetchData() {
+        updateOkButton();
+
         final var workerId = PlatformUI.MIRTH_FRAME.startWorking("Fetching data...");
 
         var worker = new SwingWorker<Set<String>, Void>() {
@@ -228,7 +243,9 @@ public abstract class AbstractDialog extends MirthDialog {
             protected void done() {
                 try {
                     var allOptions = get();
+                    isLoaded = true;
                     handleDataFetchResult(allOptions);
+                    updateOkButton();
                 } catch (InterruptedException | ExecutionException e) {
                     PlatformUI.MIRTH_FRAME.alertThrowable(PlatformUI.MIRTH_FRAME, e, "Fetching failed");
                     throw new RuntimeException(e);

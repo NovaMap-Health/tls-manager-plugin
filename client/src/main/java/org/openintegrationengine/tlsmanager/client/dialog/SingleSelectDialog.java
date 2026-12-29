@@ -10,10 +10,12 @@ import com.mirth.connect.client.ui.UIConstants;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.AbstractCellEditor;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableModel;
 import java.awt.Component;
@@ -27,19 +29,27 @@ public class SingleSelectDialog extends AbstractDialog {
 
     private final String selectedOption;
 
+    private final boolean isDeselectAllowed;
+
     private final Consumer<String> onSaveConsumer;
 
     private TableCellRenderer cellRenderer;
 
+    /**
+     * @param isDeselectAllowed when true, clicking the checked option again unchecks it,
+     *                          and OK with nothing checked passes null to onSaveConsumer
+     */
     public SingleSelectDialog(
         String windowTitle,
         String selectedOption,
+        boolean isDeselectAllowed,
         Supplier<Set<String>> dataSupplier,
         Consumer<String> onSaveConsumer
     ) {
         super(windowTitle, dataSupplier, false);
 
         this.selectedOption = selectedOption;
+        this.isDeselectAllowed = isDeselectAllowed;
         this.onSaveConsumer = onSaveConsumer;
 
         initComponents();
@@ -70,20 +80,16 @@ public class SingleSelectDialog extends AbstractDialog {
             }
         };
         optionsTable.setModel(tableModel);
+        tableModel.addTableModelListener(e -> updateOkButton());
         formatTable();
 
         optionsTable.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                int column = optionsTable.columnAtPoint(e.getPoint());
                 int row = optionsTable.rowAtPoint(e.getPoint());
 
-                if (row != -1 && optionsTable.convertColumnIndexToModel(column) == SELECTED_COLUMN) {
-                    int modelRow = optionsTable.convertRowIndexToModel(row);
-                    TableModel model = optionsTable.getModel();
-                    for (int i = 0; i < model.getRowCount(); i++) {
-                        model.setValueAt(i == modelRow, i, SELECTED_COLUMN);
-                    }
+                if (row != -1 && isOptionClick(e)) {
+                    clickOption(optionsTable.getModel(), optionsTable.convertRowIndexToModel(row), isDeselectAllowed);
                 }
             }
         });
@@ -91,7 +97,7 @@ public class SingleSelectDialog extends AbstractDialog {
         optionsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 
         okButton.addActionListener(evt -> {
-            var selectedItem = getSelectedItem();
+            var selectedItem = checkedOption(optionsTable.getModel());
             onSaveConsumer.accept(selectedItem);
             dispose();
         });
@@ -100,11 +106,49 @@ public class SingleSelectDialog extends AbstractDialog {
     @Override
     protected final void initLayout() {
         super.initLayout();
+
+        if (isDeselectAllowed) {
+            containerPanel.add(new JLabel("Click the selected certificate again to clear it."), "newline, sx");
+        }
     }
 
-    private String getSelectedItem() {
-        var selectedIndex = optionsTable.getSelectedModelIndex();
-        return optionsTable.getModel().getValueAt(selectedIndex, NAME_COLUMN).toString();
+    @Override
+    protected boolean hasValidSelection() {
+        return canApply(optionsTable.getModel(), isDeselectAllowed);
+    }
+
+    /**
+     * A click anywhere on an option's row checks that option alone. When deselecting is allowed and the option is
+     * already checked, the click unchecks it instead, leaving nothing checked.
+     */
+    static void clickOption(TableModel model, int modelRow, boolean isDeselectAllowed) {
+        boolean uncheck = isDeselectAllowed && Boolean.TRUE.equals(model.getValueAt(modelRow, SELECTED_COLUMN));
+        for (int i = 0; i < model.getRowCount(); i++) {
+            model.setValueAt(!uncheck && i == modelRow, i, SELECTED_COLUMN);
+        }
+    }
+
+    /**
+     * Only a plain left click picks an option. The second press of a double-click, or another button, would toggle
+     * the option back where deselecting is allowed.
+     */
+    static boolean isOptionClick(MouseEvent e) {
+        return SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 1;
+    }
+
+    /** The checked option, or null when none is checked. */
+    static String checkedOption(TableModel model) {
+        for (int i = 0; i < model.getRowCount(); i++) {
+            if (Boolean.TRUE.equals(model.getValueAt(i, SELECTED_COLUMN))) {
+                return model.getValueAt(i, NAME_COLUMN).toString();
+            }
+        }
+        return null;
+    }
+
+    /** Whether OK may apply the options as checked: one option checked, or none when deselecting is allowed. */
+    static boolean canApply(TableModel model, boolean isDeselectAllowed) {
+        return isDeselectAllowed || checkedOption(model) != null;
     }
 
     @Override

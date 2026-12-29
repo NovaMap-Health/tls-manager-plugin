@@ -18,6 +18,7 @@ import javax.swing.JTextArea;
 import javax.swing.border.TitledBorder;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableModel;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Font;
@@ -104,6 +105,7 @@ public class MultiSelectDialog extends AbstractDialog {
         };
 
         optionsTable.setModel(tableModel);
+        tableModel.addTableModelListener(e -> updateOkButton());
         formatTable();
 
         unknownOptionsPanel = new JTextArea();
@@ -157,12 +159,22 @@ public class MultiSelectDialog extends AbstractDialog {
         tableModel.refreshDataVector(data);
     }
 
+    @Override
+    protected boolean hasValidSelection() {
+        return canApply(optionsTable.getModel());
+    }
+
     private Set<String> getSelectedOptions(boolean skipFirstOption) {
+        return checkedOptions(optionsTable.getModel(), skipFirstOption);
+    }
+
+    /** The ticked options, in table order, leaving out the first (default) row when skipFirstOption is true. */
+    static Set<String> checkedOptions(TableModel model, boolean skipFirstOption) {
         var localSelectedOptions = new LinkedHashSet<String>();
 
-        for (int row = skipFirstOption ? 1 : 0; row < optionsTable.getModel().getRowCount(); row++) {
-            var state = (int) optionsTable.getModel().getValueAt(row, SELECTED_COLUMN);
-            var certificateAlias = (String) optionsTable.getModel().getValueAt(row, NAME_COLUMN);
+        for (int row = skipFirstOption ? 1 : 0; row < model.getRowCount(); row++) {
+            var state = (int) model.getValueAt(row, SELECTED_COLUMN);
+            var certificateAlias = (String) model.getValueAt(row, NAME_COLUMN);
 
             if (state == MirthTriStateCheckBox.CHECKED) {
                 localSelectedOptions.add(certificateAlias);
@@ -170,6 +182,11 @@ public class MultiSelectDialog extends AbstractDialog {
         }
 
         return localSelectedOptions;
+    }
+
+    /** Whether OK may apply: at least one row ticked, the default row ("[Server default]", "[JVM Truststore]") included. */
+    static boolean canApply(TableModel model) {
+        return !checkedOptions(model, false).isEmpty();
     }
 
     /*
