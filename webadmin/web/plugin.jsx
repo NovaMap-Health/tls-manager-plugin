@@ -232,7 +232,7 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
 
     const link = (label, fn) => h('a', { href: '#', style: { color: 'var(--accent)' }, onClick: (e) => { e.preventDefault(); fn(); build(); } }, label);
     const selectAll = link('Select All', () => { [...options, ...unknown].forEach((o) => sel.add(o)); useDefault = false; });
-    const deselectAll = link('Deselect All', () => { sel.clear(); });
+    const deselectAll = link('Deselect All', () => { sel.clear(); useDefault = false; });
 
     modal({
         title, size: 'wide',

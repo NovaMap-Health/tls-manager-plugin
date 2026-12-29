@@ -636,8 +636,9 @@ try {
             const ok = dialog.getByRole('button', { name: 'OK', exact: true });
             const alert = dialog.getByRole('alert');
             await expect(alert).toBeHidden();
+            await dialog.getByLabel('[Server default]', { exact: true }).check();
             await dialog.getByText('Deselect All', { exact: true }).click();
-            await dialog.getByLabel('[Server default]', { exact: true }).uncheck();
+            await expect(dialog.getByLabel('[Server default]', { exact: true })).not.toBeChecked();
             await ok.click();
             await expect(alert).toHaveText('Select at least one option before clicking OK.');
             assert.deepEqual(await properties(page), before, 'Nothing is applied');

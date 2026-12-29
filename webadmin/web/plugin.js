@@ -21970,6 +21970,7 @@ function openMultiPicker({ title, options, selected, useServerDefault, onApply }
   });
   const deselectAll = link("Deselect All", () => {
     sel.clear();
+    useDefault = false;
   });
   modal({
     title,

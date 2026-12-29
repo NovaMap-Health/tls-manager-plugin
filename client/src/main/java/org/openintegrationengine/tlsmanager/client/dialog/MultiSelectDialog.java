@@ -31,6 +31,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 public class MultiSelectDialog extends AbstractDialog {
 
@@ -40,17 +41,23 @@ public class MultiSelectDialog extends AbstractDialog {
     private final Set<String> selectedOptions;
     private final boolean isDefaultSelected;
     private final String defaultValue;
+    private final boolean isDefaultExclusive;
 
     private final BiConsumer<Boolean, Set<String>> onSaveConsumer;
 
     private TableCellRenderer tableCellRenderer;
     private TableCellEditor tableCellEditor;
 
+    /**
+     * @param isDefaultExclusive when true, the default row (defaultValue) and the other options can't be ticked together:
+     *                           ticking one side unticks the other
+     */
     public MultiSelectDialog(
         String windowTitle,
         Set<String> selectedOptions,
         boolean isDefaultSelected,
         String defaultValue,
+        boolean isDefaultExclusive,
         BiConsumer<Boolean, Set<String>> onSaveConsumer,
         Supplier<Set<String>> dataSupplier
     ) {
@@ -60,6 +67,7 @@ public class MultiSelectDialog extends AbstractDialog {
 
         this.isDefaultSelected = isDefaultSelected;
         this.defaultValue = defaultValue;
+        this.isDefaultExclusive = isDefaultExclusive;
         this.onSaveConsumer = onSaveConsumer;
 
         initComponents();
@@ -83,7 +91,7 @@ public class MultiSelectDialog extends AbstractDialog {
             @Override
             public void mouseReleased(MouseEvent evt) {
                 if (evt.getComponent().isEnabled()) {
-                    setAllSelected(true);
+                    setAllSelected(optionsTable, true, isDefaultExclusive);
                 }
             }
         });
@@ -92,20 +100,18 @@ public class MultiSelectDialog extends AbstractDialog {
             @Override
             public void mouseReleased(MouseEvent evt) {
                 if (evt.getComponent().isEnabled()) {
-                    setAllSelected(false);
+                    setAllSelected(optionsTable, false, isDefaultExclusive);
                 }
             }
         });
 
-        tableModel = new RefreshTableModel(new String[] { "", "Option" }, 0) {
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return column == SELECTED_COLUMN;
-            }
-        };
+        tableModel = new OptionsTableModel();
 
         optionsTable.setModel(tableModel);
         tableModel.addTableModelListener(e -> updateOkButton());
+        if (isDefaultExclusive) {
+            keepDefaultRowExclusive(tableModel);
+        }
         formatTable();
 
         unknownOptionsPanel = new JTextArea();
@@ -189,6 +195,70 @@ public class MultiSelectDialog extends AbstractDialog {
         return !checkedOptions(model, false).isEmpty();
     }
 
+    /**
+     * From now on, ticking the first (default) row unticks every other row, and ticking another row unticks the default
+     * row. Loading the whole table changes nothing.
+     */
+    static void keepDefaultRowExclusive(TableModel model) {
+        model.addTableModelListener(event -> {
+            int changedRow = event.getFirstRow();
+            if (event.getColumn() != SELECTED_COLUMN || !isChecked(model, changedRow)) {
+                return;
+            }
+
+            for (int row = 0; row < model.getRowCount(); row++) {
+                if ((row == 0) != (changedRow == 0) && isChecked(model, row)) {
+                    model.setValueAt(MirthTriStateCheckBox.UNCHECKED, row, SELECTED_COLUMN);
+                }
+            }
+        });
+    }
+
+    private static boolean isChecked(TableModel model, int row) {
+        return (int) model.getValueAt(row, SELECTED_COLUMN) == MirthTriStateCheckBox.CHECKED;
+    }
+
+    /** Ticks or unticks every row. Ticking leaves out the first (default) row when it is exclusive. */
+    static void setAllSelected(JTable table, boolean isSelected, boolean isDefaultExclusive) {
+        // A click beside a checkbox leaves its editor open, and that would write its old state back later.
+        if (table.isEditing()) {
+            table.getCellEditor().cancelCellEditing();
+        }
+
+        // Look up the rows first: sorted by the tick column, the table moves them as they change.
+        int[] modelRows = IntStream.range(0, table.getRowCount()).map(table::convertRowIndexToModel).toArray();
+        for (int row : modelRows) {
+            if (isSelected && isDefaultExclusive && row == 0) {
+                continue;
+            }
+            table.getModel().setValueAt(
+                isSelected ? MirthTriStateCheckBox.CHECKED : MirthTriStateCheckBox.UNCHECKED,
+                row,
+                SELECTED_COLUMN
+            );
+        }
+    }
+
+    static class OptionsTableModel extends RefreshTableModel {
+
+        OptionsTableModel() {
+            super(new String[] { "", "Option" }, 0);
+        }
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return column == SELECTED_COLUMN;
+        }
+
+        /** Ignores a write that changes nothing: a click beside a checkbox writes its state back, and that isn't a tick. */
+        @Override
+        public void setValueAt(Object value, int row, int column) {
+            if (!Objects.equals(value, getValueAt(row, column))) {
+                super.setValueAt(value, row, column);
+            }
+        }
+    }
+
     /*
      * SPDX-License-Identifier: MPL-2.0
      * Copyright (c) 2016 Mirth Corporation
@@ -252,15 +322,6 @@ public class MultiSelectDialog extends AbstractDialog {
             panel.setBackground(row % 2 == 0 ? UIConstants.HIGHLIGHTER_COLOR : UIConstants.BACKGROUND_COLOR);
             checkBox.setBackground(panel.getBackground());
             return panel;
-        }
-    }
-    private void setAllSelected(boolean isSelected) {
-        for (int row = 0; row < optionsTable.getRowCount(); row++) {
-            optionsTable.setValueAt(
-                isSelected ? MirthTriStateCheckBox.CHECKED : MirthTriStateCheckBox.UNCHECKED,
-                row,
-                SELECTED_COLUMN
-            );
         }
     }
 }
