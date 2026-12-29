@@ -58,7 +58,7 @@ public class ConnectionUtils {
             host == null
             || host.isEmpty()
             || (port < 0)
-            || (port > 65534)
+            || (port > 65535)
         ) {
            return ConnectionTestResult.builder()
                .success(false)
