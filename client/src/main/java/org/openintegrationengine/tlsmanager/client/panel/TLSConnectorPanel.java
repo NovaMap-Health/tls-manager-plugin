@@ -607,6 +607,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
                 properties.getUsedProtocols(),
                 properties.isUseServerDefaultProtocols(),
                 "[Server default]",
+                true,
                 completionConsumer,
                 dataSupplier
             );
@@ -654,6 +655,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
                 properties.getUsedCiphers(),
                 properties.isUseServerDefaultCiphers(),
                 "[Server default]",
+                true,
                 completionConsumer,
                 dataSupplier
             );
@@ -670,18 +672,21 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
         serverModeLayoutComponents.forEach(component -> component.setVisible(false));
     }
 
+    /** Saves what is ticked in either trust picker. The system truststore and certificates can be saved together. */
+    void saveTrustedCertificates(boolean isTrustSystemTruststore, Set<String> selectedCertificates) {
+        properties.setTrustSystemTruststore(isTrustSystemTruststore);
+        properties.setTrustedServerCertificates(selectedCertificates);
+        redrawState();
+        PlatformUI.MIRTH_FRAME.setSaveEnabled(true);
+    }
+
     private void initClientModeComponents() {
         trustedServerCertsLabel = new JLabel("Trusted Server Certificates:");
         clientModeLayoutComponents.add(trustedServerCertsLabel);
 
         trustedServerCertsButton = new JButton(wrenchIcon);
         trustedServerCertsButton.addActionListener(e -> {
-            BiConsumer<Boolean, Set<String>> completionConsumer = (isTrustSystemTrustStoreEnabled, selectedCerts) -> {
-                properties.setTrustSystemTruststore(isTrustSystemTrustStoreEnabled);
-                properties.setTrustedServerCertificates(selectedCerts);
-                redrawState();
-                PlatformUI.MIRTH_FRAME.setSaveEnabled(true);
-            };
+            BiConsumer<Boolean, Set<String>> completionConsumer = this::saveTrustedCertificates;
 
             Supplier<Set<String>> dataSupplier = () -> {
                 var certs = PlatformUI.MIRTH_FRAME.mirthClient.getServlet(TLSServletInterface.class)
@@ -697,6 +702,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
                 properties.getTrustedServerCertificates(),
                 properties.isTrustSystemTruststore(),
                 "[JVM Truststore]",
+                false,
                 completionConsumer,
                 dataSupplier
             );
@@ -828,17 +834,7 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
 
         trustedClientCertsButton = new JButton(wrenchIcon);
         trustedClientCertsButton.addActionListener(e -> {
-            BiConsumer<Boolean, Set<String>> completionConsumer = (isTrustSystemTrustStoreEnabled, selectedCertificates) -> {
-                properties.setTrustSystemTruststore(isTrustSystemTrustStoreEnabled);
-                if (isTrustSystemTrustStoreEnabled) {
-                    properties.setTrustedServerCertificates(Collections.emptySet());
-                } else {
-                    properties.setTrustedServerCertificates(selectedCertificates);
-                }
-
-                redrawState();
-                PlatformUI.MIRTH_FRAME.setSaveEnabled(true);
-            };
+            BiConsumer<Boolean, Set<String>> completionConsumer = this::saveTrustedCertificates;
 
             Supplier<Set<String>> dataSupplier = () -> {
                 var certs = PlatformUI.MIRTH_FRAME.mirthClient.getServlet(TLSServletInterface.class)
@@ -853,7 +849,8 @@ public class TLSConnectorPanel extends AbstractConnectorPropertiesPanel {
                 "Trusted Client Certificates Picker",
                 properties.getTrustedServerCertificates(),
                 properties.isTrustSystemTruststore(),
-                "[Server default]",
+                "[JVM Truststore]",
+                false,
                 completionConsumer,
                 dataSupplier
             );

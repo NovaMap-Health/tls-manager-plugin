@@ -14,6 +14,7 @@ import com.mirth.connect.connectors.tcp.TcpSender;
 import com.mirth.connect.model.Connector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openintegrationengine.tlsmanager.shared.models.ClientAuthMode;
@@ -26,8 +27,10 @@ import javax.swing.JLabel;
 import java.awt.Component;
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -73,6 +76,17 @@ class TLSConnectorPanelClientAuthTest {
     @AfterEach
     void restoreFrame() {
         PlatformUI.MIRTH_FRAME = previousFrame;
+    }
+
+    @Test
+    void okInATrustPickerKeepsCertificatesTickedTogetherWithTheSystemTruststore() throws Exception {
+        PlatformUI.MIRTH_FRAME = mock(Frame.class);
+
+        panel.saveTrustedCertificates(true, Set.of("partner-ca"));
+
+        TLSConnectorProperties properties = (TLSConnectorProperties) get("properties");
+        assertTrue(properties.isTrustSystemTruststore());
+        assertEquals(Set.of("partner-ca"), properties.getTrustedServerCertificates());
     }
 
     @ParameterizedTest
